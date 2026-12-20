@@ -208,9 +208,6 @@ python3 -I test/test_invariants.py
 preMAPS was written by **Bhim Bahadur Biswa**
 ([ORCID 0000-0002-5582-3982](https://orcid.org/0000-0002-5582-3982)), Pedicord Lab.
 
-Cite it using [`CITATION.cff`](CITATION.cff), which GitHub renders as a *"Cite this
-repository"* button. If you extend preMAPS, add yourself there.
-
 Parts of this code were written and optimised with the assistance of Claude Opus 5
 (Anthropic). The author is solely responsible for the content.
 
