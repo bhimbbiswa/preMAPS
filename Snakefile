@@ -65,9 +65,8 @@ _check_samples()
 SAMPLES = list(samples.index)
 
 # Entry point. "raw" runs the whole thing: trim -> host removal -> screen.
-# "clean" starts from already host-removed reads, for cohorts whose raw FASTQs are
-# gone (the common case when revisiting an existing catalogue) or where host removal
-# was done by an upstream pipeline. In "clean" mode modules 1-2 are skipped and the
+# "clean" starts from already host-removed reads, for datasets whose raw FASTQs are
+# gone or where host removal was done by an upstream pipeline. In "clean" mode modules 1-2 are skipped and the
 # QC report records that, so a run is never silently credited with QC it did not do.
 START = config.get("start_from", "raw")
 if START not in {"raw", "clean"}:

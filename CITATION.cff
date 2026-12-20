@@ -5,7 +5,7 @@ type: software
 authors:
   - family-names: Biswa
     given-names: Bhim Bahadur
-    # orcid: "https://orcid.org/0000-0000-0000-0000"   # <- fill in
+    orcid: "https://orcid.org/0000-0002-5582-3982"
     affiliation: "Pedicord Lab"
     alias: bhimbbiswa
     # email: omitted on purpose; see README "Authorship and attribution"

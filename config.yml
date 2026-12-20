@@ -5,10 +5,10 @@ start_from: clean      # raw | clean  (see Snakefile)
 
 references:
   # Host genomes are NOT redistributed with preMAPS; fetch them with
-  #   bash scripts/fetch_refs.sh <mouse|human|both> <dir>
-  # T2T is the default for new work. MGBC 2.0 itself stays on GRCm39, because
-  # both of its cohorts were filtered with GRCm39+PhiX and cohort 1's reads are
-  # gone, so it cannot be redone; mixing the two would break comparability.
+  #   bash scripts/fetch_refs.sh <mouse|human> <dir>
+  # T2T is the default. If you are adding samples to an existing dataset, use
+  # whichever genome that dataset was filtered with instead: mixing reference
+  # versions within one dataset makes host-removal rates incomparable.
   host_fasta: resources/host/mT2T_CHM13v2_PhiX.fna
   host_bwa_index: resources/host/mT2T_CHM13v2_PhiX.fna
 
@@ -24,7 +24,7 @@ panel:
   acc2genus: resources/panel/acc2genus.tsv
 
 trim:
-  extra: ""          # trim_galore defaults, matching the catalogue build
+  extra: ""          # trim_galore defaults
 
 host:
   # The weak-alignment rescue (invariant I3). Do not loosen without re-running

@@ -14,7 +14,7 @@ That is not a corner case for mouse gut work:
 | background | same-individual callable? |
 |---|---|
 | inbred (C57BL/6J, BALB/c, …) | **no** — genetically identical |
-| F1 of two inbred strains (e.g. Ath-HMDP crosses) | **no** — uniform within the cross |
+| F1 of two inbred strains (e.g. B6D2F1) | **no** — uniform within the cross |
 | outbred stock (CD-1, Swiss) | yes |
 | wild / wild-derived | yes |
 
@@ -40,6 +40,6 @@ same individual", which reads as a negative result rather than an unanswerable q
 
 ## Input
 
-preMAPS already keeps host reads as CRAM, with chrM split out, so the input exists:
-in the MGBC build, 439 host CRAMs and 439 `chrM.bam` files (145 GB) were retained for
-exactly this kind of use.
+preMAPS already keeps host reads as CRAM, so the input for both tests exists without
+re-running anything. Keep the CRAMs if you expect to need this later; host reads
+discarded at QC time cannot be recovered.
