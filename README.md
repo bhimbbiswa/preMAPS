@@ -6,13 +6,15 @@ preMAPS answers three questions about a metagenome before you assemble it:
 
 1. **Is the read QC and host removal right?** — `trim_galore`, then one `bwa-mem2` pass
    that splits host from microbial reads, keeping the host reads as CRAM.
-2. **Does this sample contain a non-host eukaryote?** — reads are screened against a
-   curated mitogenome panel and reported per genus, so a mis-trapped animal, a
-   human-contaminated library, or a parasite shows up as a flag.
+2. **Does this sample contain a non-host eukaryote, and is it the species it claims to
+   be?** — reads are screened against a curated mitogenome panel and reported per genus
+   and species, so a mis-trapped animal, a human-contaminated library, a parasite or a
+   mislabelled sample shows up as a flag.
 3. **Are two samples from the same animal?** — *not implemented in v0.1; see
    [`docs/MODULE4.md`](docs/MODULE4.md).*
 
-A Snakemake 9 workflow.
+A Snakemake 9 workflow. Host removal uses `bwa-mem2`; the mitogenome screen uses
+`minimap2 -x sr`.
 
 ---
 
@@ -141,7 +143,31 @@ SIM_WRONG  Rattus         0                    Mus                 400          
 | `CONFIRMED` | the declared genus is present and is the dominant mitochondrial signal |
 | `MISMATCH(top=X)` | the declared genus is absent; the reads say X — a mislabelled or swapped sample |
 | `AMBIGUOUS(top=X)` | the declared genus is present but X dominates — possible mixture |
-| `NO_EVIDENCE` | no mitochondrial reads at all — too shallow, or already host-depleted |
+| `CANNOT_DETERMINE(...)` | the question cannot be answered, with the reason given: too few mitochondrial reads, or clean reads were used |
+
+`host_check.tsv` is always written, including in `clean` mode where every row is
+`CANNOT_DETERMINE`. A missing file would read as "nothing to report", which is the
+wrong conclusion.
+
+### How far down does it resolve?
+
+**To species, not below.** The reports name the species (`Mus musculus`,
+`Homo sapiens`) alongside the genus, with the runner-up species so the margin is
+visible.
+
+Measured on simulated 150 bp reads at the default thresholds:
+
+| level | example | reads assigned correctly |
+|---|---|---|
+| Species | *M. musculus* vs *spretus* vs *caroli* | **96.7–99.0%** |
+| Subspecies | *M. m. domesticus* vs *musculus* vs *castaneus* | **41–91%** |
+
+Species-level calls are reliable. **Subspecies calls are not**, because subspecies
+differ by only ~1–2% and the 0.95 identity threshold cannot separate them — so no rank
+below species is reported. Two further limits apply to any species call: it can only
+name a species that is *in the panel*, since reads from an absent species go to the
+nearest relative; and mitochondria are maternally inherited, so for a laboratory strain
+this is the maternal lineage, not the nuclear background.
 
 **This runs in `raw` mode only, and that limitation is not avoidable.** Host removal
 strips host mitochondria, so clean reads cannot carry positive evidence of the host —

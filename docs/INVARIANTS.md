@@ -21,6 +21,16 @@ Not bacterial cross-contamination. The output column name must say so.
 
 **I6. Panel reductions are validated against the superset, not assumed.** See `PANEL.md`.
 
+**I6b. Nothing below species is reported.** Measured on simulated 150 bp reads:
+96.7-99.0% reach the correct species, but only 41-91% reach the correct subspecies,
+because subspecies differ by ~1-2% and a 0.95 identity threshold cannot separate them.
+Do not add a subspecies rank without re-running that comparison.
+
+**I6c. The host question is answered from RAW reads only.** Host removal strips host
+mitochondria, so clean reads give ~0 host hits for a correctly labelled sample -
+indistinguishable from the wrong species. In `clean` mode the report says
+CANNOT_DETERMINE rather than omitting the file.
+
 **I7. `bwa-mem2 -K 100000000`** for deterministic seeding.
 
 **I8. Reference data is fetched with checksums; indexes are built locally**, because

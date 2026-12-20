@@ -100,11 +100,10 @@ def expected_host(sample):
 
 # ---------------------------------------------------------------------------
 def final_targets():
-    t = [OUT / "report" / "mito_screen.tsv", OUT / "report" / "flags.tsv"]
+    t = [OUT / "report" / "mito_screen.tsv", OUT / "report" / "flags.tsv",
+         OUT / "report" / "host_check.tsv"]
     if START == "raw":
-        # host confirmation needs RAW reads: host removal strips host mitochondria,
-        # so clean reads cannot carry positive evidence of the declared host.
-        t += [OUT / "report" / "qc_summary.tsv", OUT / "report" / "host_check.tsv"]
+        t.append(OUT / "report" / "qc_summary.tsv")
     return t
 
 
@@ -229,6 +228,7 @@ rule mito_screen:
         acc2genus=PANEL["acc2genus"],
     output:
         genus=OUT / "mito" / "{sample}.genus.tsv",
+        species=OUT / "mito" / "{sample}.species.tsv",
         summary=OUT / "mito" / "{sample}.summary.tsv",
     params:
         reads=config["mito"]["reads"],
@@ -259,7 +259,8 @@ rule mito_screen:
               --acc2genus {input.acc2genus} --sample {wildcards.sample} \
               --min-identity {params.ident} --min-aln {params.min_aln} \
               --min-reads {params.min_reads} \
-              --out {output.genus} --summary {output.summary} 2>> {log}
+              --out {output.genus} --out-species {output.species} \
+              --summary {output.summary} 2>> {log}
         """
 
 
@@ -282,6 +283,7 @@ rule host_confirm:
         acc2genus=PANEL["acc2genus"],
     output:
         genus=OUT / "hostcheck" / "{sample}.genus.tsv",
+        species=OUT / "hostcheck" / "{sample}.species.tsv",
         summary=OUT / "hostcheck" / "{sample}.summary.tsv",
     params:
         reads=config["host_check"]["reads"],
@@ -305,11 +307,40 @@ rule host_confirm:
               --acc2genus {input.acc2genus} --sample {wildcards.sample} \
               --min-identity {params.ident} --min-aln {params.min_aln} \
               --min-reads {params.min_reads} \
-              --out {output.genus} --summary {output.summary} 2>> {log}
+              --out {output.genus} --out-species {output.species} \
+              --summary {output.summary} 2>> {log}
         """
 
 
-rule host_report:
+if START == "clean":
+
+  rule host_report_clean_mode:
+    """In clean mode the host question cannot be answered, and the report says so.
+
+    Writing the file with an explicit CANNOT_DETERMINE is deliberate: an absent
+    host_check.tsv reads as "nothing to report", which is the wrong conclusion.
+    """
+    output:
+        OUT / "report" / "host_check.tsv",
+    run:
+        pd.DataFrame([{
+            "sample": s,
+            "expected_host": expected_host(s),
+            "expected_host_reads": "NA",
+            "observed_top_genus": "NA",
+            "observed_top_reads": "NA",
+            "observed_top_species": "NA",
+            "observed_top_species_reads": "NA",
+            "next_species": "",
+            "host_check": "CANNOT_DETERMINE(clean reads: host mitochondria "
+                          "were removed by host filtering; re-run with "
+                          "start_from: raw to confirm the host)",
+        } for s in SAMPLES]).to_csv(output[0], sep="\t", index=False)
+
+
+if START == "raw":
+
+  rule host_report:
     """Declared host vs observed host, per sample."""
     input:
         expand(str(OUT / "hostcheck" / "{sample}.summary.tsv"), sample=SAMPLES),
@@ -338,15 +369,23 @@ rule host_report:
                 verdict = f"AMBIGUOUS(top={top})"
             elif r["hits_total"] == 0:
                 # no mitochondrial reads at all: too shallow, or already host-depleted
-                verdict = "NO_EVIDENCE"
-            else:
+                verdict = "CANNOT_DETERMINE(no mitochondrial reads)"
+            elif got == 0:
                 verdict = f"MISMATCH(top={top})"
+            else:
+                verdict = (f"CANNOT_DETERMINE(only {got} {want} reads, "
+                           f"need {params.min_hits})")
             rows.append({
                 "sample": s,
                 "expected_host": want,
                 "expected_host_reads": got,
                 "observed_top_genus": top,
                 "observed_top_reads": r["top_hits"],
+                # Species is reliable (96.7-99.0% of reads); subspecies is not
+                # (41-91%), so nothing below species is reported.
+                "observed_top_species": r["top_species"],
+                "observed_top_species_reads": r["top_species_hits"],
+                "next_species": r["second_species"] if isinstance(r["second_species"], str) else "",
                 "host_check": verdict,
             })
         pd.DataFrame(rows).to_csv(output[0], sep="\t", index=False)
@@ -430,10 +469,15 @@ rule flags:
                         genera[k] = int(v)
             foreign = {k: v for k, v in genera.items()
                        if k in params.watch and k != params.host_genus and v >= params.min_hits}
+            sp = pd.read_csv(OUT / "mito" / f"{r['sample']}.species.tsv", sep="\t")
+            foreign_sp = "; ".join(
+                f"{row.species}={row.hits}" for row in sp.itertuples()
+                if row.species.split()[0] in foreign)
             out.append({
                 "sample": r["sample"],
                 "reads_screened": r["reads_screened"],
                 "host_genus_hits": genera.get(params.host_genus, 0),
+                "foreign_species": foreign_sp,
                 "foreign_eukaryote": ";".join(f"{k}={v}" for k, v in sorted(
                     foreign.items(), key=lambda x: -x[1])) or "",
                 "flag": "FOREIGN_EUKARYOTE" if foreign else "ok",

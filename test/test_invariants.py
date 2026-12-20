@@ -36,41 +36,48 @@ check("hard clip 10H140M", aligned_length("10H140M"), 140)
 check("unmapped", aligned_length("*"), 0)
 
 print("\nI1 - the chance 25 bp match must NOT pass the filter")
-acc2genus = {"NC_012920.1": "Homo", "NC_005089.1": "Mus"}
+acc2genus = {"NC_012920.1": ("Homo", "Homo sapiens"),
+             "NC_005089.1": ("Mus", "Mus musculus")}
 spurious = io.StringIO(sam("r1", "NC_012920.1", "12S25M114S", "A" * 150, 0))
-counts, n_reads, n_pass = classify(spurious, acc2genus, 0.95, 120)
+counts, sp, n_reads, n_pass = classify(spurious, acc2genus, 0.95, 120)
 check("spurious 25 bp hit rejected", n_pass, 0)
 check("no genus counted", dict(counts), {})
 
 print("\nI1 - a genuine full-length hit must pass")
 real = io.StringIO(sam("r2", "NC_012920.1", "150M", "A" * 150, 3))
-counts, n_reads, n_pass = classify(real, acc2genus, 0.95, 120)
+counts, sp, n_reads, n_pass = classify(real, acc2genus, 0.95, 120)
 check("real hit accepted", n_pass, 1)
 check("genus assigned", dict(counts), {"Homo": 1})
 
 print("\nI1 - identity is over aligned length, so a 130M hit with 6 NM fails 0.95")
 borderline = io.StringIO(sam("r3", "NC_005089.1", "130M20S", "A" * 150, 7))
-counts, n_reads, n_pass = classify(borderline, acc2genus, 0.95, 120)
+counts, sp, n_reads, n_pass = classify(borderline, acc2genus, 0.95, 120)
 check("7/130 = 0.946 identity rejected", n_pass, 0)
 borderline2 = io.StringIO(sam("r4", "NC_005089.1", "130M20S", "A" * 150, 6))
-counts, n_reads, n_pass = classify(borderline2, acc2genus, 0.95, 120)
+counts, sp, n_reads, n_pass = classify(borderline2, acc2genus, 0.95, 120)
 check("6/130 = 0.954 identity accepted", n_pass, 1)
 
 print("\nI2 - a lower threshold recovers an ONT-like hit the Illumina one rejects")
 ont = sam("r5", "NC_012920.1", "150M", "A" * 150, 9)       # 94% identity
-check("rejected at 0.95", classify(io.StringIO(ont), acc2genus, 0.95, 120)[2], 0)
-check("accepted at 0.90", classify(io.StringIO(ont), acc2genus, 0.90, 120)[2], 1)
+check("rejected at 0.95", classify(io.StringIO(ont), acc2genus, 0.95, 120)[3], 0)
+check("accepted at 0.90", classify(io.StringIO(ont), acc2genus, 0.90, 120)[3], 1)
 
 print("\nI4 - unmapped and no-NM records are never counted")
 check("unmapped '*'", classify(io.StringIO(sam("r6", "*", "*", "A" * 150, 0)),
-                               acc2genus, 0.95, 120)[2], 0)
+                               acc2genus, 0.95, 120)[3], 0)
 no_nm = "r7\t0\tNC_012920.1\t1\t60\t150M\t*\t0\t0\t" + "A" * 150 + "\t*\n"
-check("missing NM tag", classify(io.StringIO(no_nm), acc2genus, 0.95, 120)[2], 0)
+check("missing NM tag", classify(io.StringIO(no_nm), acc2genus, 0.95, 120)[3], 0)
 
 print("\nunknown reference accession falls back to 'unknown', never to the host")
-counts, _, n_pass = classify(io.StringIO(sam("r8", "NC_999999.9", "150M", "A" * 150, 0)),
+counts, _, _, n_pass = classify(io.StringIO(sam("r8", "NC_999999.9", "150M", "A" * 150, 0)),
                              acc2genus, 0.95, 120)
 check("unknown accession", dict(counts), {"unknown": 1})
+
+print("\nspecies is reported alongside genus")
+counts, sp, _, n_pass = classify(
+    io.StringIO(sam("r9", "NC_005089.1", "150M", "A" * 150, 2)), acc2genus, 0.95, 120)
+check("genus", dict(counts), {"Mus": 1})
+check("species", dict(sp), {"Mus musculus": 1})
 
 print()
 if FAILURES:
