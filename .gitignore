@@ -1,0 +1,11 @@
+results/
+resources/host/
+resources/panel/*.fa
+resources/panel/*.fa.gz
+resources/panel/*.mmi
+resources/panel/*.fna*
+logs/
+.snakemake/
+__pycache__/
+*.pyc
+test/*.tsv

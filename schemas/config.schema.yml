@@ -1,0 +1,47 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+description: preMAPS configuration
+type: object
+properties:
+  samples: {type: string}
+  outdir: {type: string}
+  phix_contig: {type: string}
+  references:
+    type: object
+    properties:
+      host_fasta: {type: string}
+      host_bwa_index: {type: string}
+    required: [host_fasta, host_bwa_index]
+  panel:
+    type: object
+    properties:
+      fasta: {type: string}
+      index: {type: string}
+      acc2genus: {type: string}
+    required: [fasta, index, acc2genus]
+  host:
+    type: object
+    properties:
+      min_match_bp: {type: integer, minimum: 1}
+      min_match_frac: {type: number, minimum: 0, maximum: 1}
+      max_divergence: {type: number, minimum: 0, maximum: 1}
+    required: [min_match_bp, min_match_frac, max_divergence]
+  mito:
+    type: object
+    properties:
+      reads: {type: integer, minimum: 10000}
+      min_aln: {type: integer, minimum: 50}
+      min_reads: {type: integer, minimum: 1}
+    required: [reads, min_aln, min_reads]
+  identity_by_platform:
+    type: object
+    minProperties: 1
+    additionalProperties: {type: number, minimum: 0.5, maximum: 1.0}
+  flags:
+    type: object
+    properties:
+      host_genus: {type: string}
+      min_hits_to_flag: {type: integer, minimum: 1}
+      watch_genera: {type: array, items: {type: string}, minItems: 1}
+    required: [host_genus, min_hits_to_flag, watch_genera]
+  threads: {type: object}
+required: [samples, outdir, references, panel, host, mito, identity_by_platform, flags]

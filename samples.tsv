@@ -1,0 +1,3 @@
+sample	fastq_1	fastq_2	platform	host_background	individual_id
+SRR19390396	/data/bbb27_bhim/MGBC/NextBatch/reads/SRR19390396/SRR19390396_clean_1.fastq.gz	/data/bbb27_bhim/MGBC/NextBatch/reads/SRR19390396/SRR19390396_clean_2.fastq.gz	illumina	outbred	
+ERR16780257	/data/bbb27_bhim/MGBC/NextBatch/reads/ERR16780257/ERR16780257_clean_1.fastq.gz	/data/bbb27_bhim/MGBC/NextBatch/reads/ERR16780257/ERR16780257_clean_2.fastq.gz	illumina	wild	

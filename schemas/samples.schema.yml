@@ -1,0 +1,18 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+description: preMAPS sample sheet
+type: object
+properties:
+  sample: {type: string, pattern: "^[A-Za-z0-9._-]+$"}
+  fastq_1: {type: string}
+  fastq_2: {type: string}
+  platform:
+    type: string
+    enum: [illumina, ont_r9, ont_r10, pacbio_hifi]
+  host_background:
+    description: >
+      inbred | f1 | outbred | wild. Module 4 refuses to call "same individual"
+      for inbred or f1, where individuals are genetically identical.
+    type: string
+    enum: [inbred, f1, outbred, wild, unknown]
+  individual_id: {type: string}
+required: [sample, fastq_1, fastq_2, platform]

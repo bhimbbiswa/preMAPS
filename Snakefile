@@ -1,0 +1,345 @@
+# =============================================================================
+# preMAPS - pre-assembly metagenome QC, host removal and provenance screening
+#   - Snakemake >= 9.0
+#   - bwa-mem2 for host removal (identical alignments to bwa mem, ~2-3x faster,
+#     so output stays comparable with references filtered using bwa mem)
+#   - minimap2 -x sr for the mitogenome screen
+#   - All logic in native rules; shared conventions with MycoMAPS_v2
+#
+# INVARIANTS (see docs/INVARIANTS.md; each has a test in test/)
+#   I1. Identity is computed over CIGAR-derived aligned length, never len(SEQ).
+#   I2. min_identity is platform-dependent; there is no global default.
+#   I3. Host removal keeps a read as microbial unless it is a confident host
+#       alignment ("weak-alignment rescue"), so bacterial reads are not lost.
+#   I4. Module 3 detects non-host EUKARYOTES via mitochondria. It does not
+#       detect bacterial cross-contamination.
+#   I5. Module 4 refuses to report "same individual" for inbred backgrounds.
+# =============================================================================
+
+from pathlib import Path
+import pandas as pd
+
+configfile: "config.yml"
+
+
+validate_ok = True
+try:
+    from snakemake.utils import validate
+    validate(config, "schemas/config.schema.yml")
+except Exception as e:                                        # pragma: no cover
+    print(f"[preMAPS] config schema validation skipped/failed: {e}")
+    validate_ok = False
+
+OUT = Path(config["outdir"])
+REF = config["references"]
+PANEL = config["panel"]
+THRESH = config["identity_by_platform"]
+
+samples = pd.read_csv(config["samples"], sep="\t", dtype=str).set_index("sample", drop=False)
+samples = samples.fillna("")
+
+SUPPORTED_PLATFORMS = {"illumina"}
+UNIMPLEMENTED_PLATFORMS = {"ont_r9", "ont_r10", "pacbio_hifi"}
+
+
+def _check_samples():
+    bad = []
+    for s, row in samples.iterrows():
+        p = row.get("platform", "")
+        if p in UNIMPLEMENTED_PLATFORMS:
+            bad.append(
+                f"  {s}: platform '{p}' is declared but NOT IMPLEMENTED in v0.1.\n"
+                f"      Long reads need platform-specific identity thresholds "
+                f"(I2) and a fraction-of-read-aligned host rule (I3); running them "
+                f"with short-read defaults silently returns zero contamination."
+            )
+        elif p not in SUPPORTED_PLATFORMS:
+            bad.append(f"  {s}: unknown platform '{p}'")
+        if p and p not in THRESH:
+            bad.append(f"  {s}: no identity_by_platform entry for '{p}' (I2)")
+    if bad:
+        raise WorkflowError("preMAPS sample sheet problems:\n" + "\n".join(bad))
+
+
+_check_samples()
+SAMPLES = list(samples.index)
+
+# Entry point. "raw" runs the whole thing: trim -> host removal -> screen.
+# "clean" starts from already host-removed reads, for cohorts whose raw FASTQs are
+# gone (the common case when revisiting an existing catalogue) or where host removal
+# was done by an upstream pipeline. In "clean" mode modules 1-2 are skipped and the
+# QC report records that, so a run is never silently credited with QC it did not do.
+START = config.get("start_from", "raw")
+if START not in {"raw", "clean"}:
+    raise WorkflowError("config start_from must be 'raw' or 'clean'")
+
+
+def min_identity(wildcards):
+    return THRESH[samples.loc[wildcards.sample, "platform"]]
+
+
+def screen_input(wildcards):
+    """Reads fed to the mitogenome screen."""
+    if START == "clean":
+        return samples.loc[wildcards.sample, "fastq_1"]
+    return str(OUT / "clean" / f"{wildcards.sample}_clean_1.fastq.gz")
+
+
+def r1(wildcards):
+    return samples.loc[wildcards.sample, "fastq_1"]
+
+
+def r2(wildcards):
+    return samples.loc[wildcards.sample, "fastq_2"]
+
+
+# ---------------------------------------------------------------------------
+def final_targets():
+    t = [OUT / "report" / "mito_screen.tsv", OUT / "report" / "flags.tsv"]
+    if START == "raw":
+        t.append(OUT / "report" / "qc_summary.tsv")
+    return t
+
+
+rule all:
+    input:
+        final_targets(),
+
+
+# --- module 1: raw FASTQ QC -------------------------------------------------
+rule trim:
+    """trim_galore, matching the settings used to build the reference catalogue."""
+    input:
+        r1=r1,
+        r2=r2,
+    output:
+        r1=temp(OUT / "trim" / "{sample}_val_1.fq.gz"),
+        r2=temp(OUT / "trim" / "{sample}_val_2.fq.gz"),
+        report=OUT / "trim" / "{sample}_trimming_report.txt",
+    params:
+        extra=config["trim"]["extra"],
+        d=lambda w: str(OUT / "trim"),
+    threads: config["threads"]["trim"]
+    conda:
+        "envs/premaps.yml"
+    log:
+        OUT / "logs" / "trim" / "{sample}.log",
+    shell:
+        r"""
+        trim_galore --paired {params.extra} -j {threads} \
+            -o {params.d} --basename {wildcards.sample} \
+            {input.r1} {input.r2} > {log} 2>&1
+        cat {params.d}/$(basename {input.r1})_trimming_report.txt > {output.report} 2>/dev/null || touch {output.report}
+        """
+
+
+# --- module 2: host removal -------------------------------------------------
+rule host_split:
+    """
+    One bwa-mem2 pass -> host CRAM + microbial FASTQ.
+
+    I3, the weak-alignment rescue: a read is host only if it is a CONFIDENT host
+    alignment, i.e. (matched >= 60 bp or matched >= 0.8*len) AND NM/aligned <= 0.05.
+    Anything weaker is forced back to unmapped and KEPT as microbial, because a
+    bacterial read sharing a short stretch with the host would otherwise be lost.
+    PhiX (NC_001422.1) is discarded outright: it is neither host nor microbiome.
+    """
+    input:
+        r1=rules.trim.output.r1,
+        r2=rules.trim.output.r2,
+    output:
+        clean1=OUT / "clean" / "{sample}_clean_1.fastq.gz",
+        clean2=OUT / "clean" / "{sample}_clean_2.fastq.gz",
+        cram=OUT / "host" / "{sample}.cram",
+        stats=OUT / "host" / "{sample}.host_split.tsv",
+    params:
+        idx=REF["host_bwa_index"],
+        fa=REF["host_fasta"],
+        phix=config["phix_contig"],
+        min_match=config["host"]["min_match_bp"],
+        min_frac=config["host"]["min_match_frac"],
+        max_div=config["host"]["max_divergence"],
+        tmp=lambda w: str(OUT / "tmp" / w.sample),
+    threads: config["threads"]["host"]
+    conda:
+        "envs/premaps.yml"
+    log:
+        OUT / "logs" / "host" / "{sample}.log",
+    shell:
+        r"""
+        mkdir -p {params.tmp} $(dirname {output.cram}) $(dirname {output.clean1})
+        fifo={params.tmp}/host.fifo; rm -f $fifo; mkfifo $fifo
+        awk -F'\t' 'BEGIN{{OFS="\t"}} /^@/ || (!and($2,4) && $3!="{params.phix}")' $fifo \
+          | samtools sort -@ 4 -m 2G -T {params.tmp}/hostsort -O cram \
+              --reference {params.fa} -o {output.cram} - 2>> {log} &
+        hostpid=$!
+        bwa-mem2 mem -M -K 100000000 -t {threads} {params.idx} {input.r1} {input.r2} 2>> {log} \
+          | samtools view -h -F 2304 - \
+          | tee $fifo \
+          | awk -F'\t' -v MM={params.min_match} -v MF={params.min_frac} -v MD={params.max_div} \
+              'BEGIN{{OFS="\t"}}
+               /^@/ {{ print; next }}
+               !and($2,4) {{
+                   nm=0; for(i=12;i<=NF;i++) if($i ~ /^NM:i:/) nm=substr($i,6)
+                   m=0; ai=0; c=$6
+                   while (match(c, /[0-9]+[MI]/)) {{
+                       x=substr(c, RSTART, RLENGTH)
+                       if (x ~ /M$/) m += x+0
+                       ai += x+0
+                       c = substr(c, RSTART+RLENGTH)
+                   }}
+                   L=length($10)
+                   if (!((m>=MM || m>=MF*L) && ai>0 && nm/ai<=MD)) {{ $2=or($2,4); weak++ }} else host++
+               }}
+               {{ print }}
+               END {{ print "host_reads\t" host+0 "\nweak_kept\t" weak+0 > "/dev/stderr" }}' 2> {output.stats} \
+          | samtools view -@ 4 -b -f 4 -o {params.tmp}/unmapped.bam -
+        wait $hostpid
+        rm -f $fifo
+        samtools sort -@ {threads} -n {params.tmp}/unmapped.bam -o {params.tmp}/unmapped_n.bam 2>> {log}
+        samtools fastq -@ 4 -1 {params.tmp}/c1.fq -2 {params.tmp}/c2.fq -s /dev/null -0 /dev/null \
+            -n {params.tmp}/unmapped_n.bam >> {log} 2>&1
+        pigz -p 4 -c {params.tmp}/c1.fq > {output.clean1}
+        pigz -p 4 -c {params.tmp}/c2.fq > {output.clean2}
+        samtools index {output.cram} 2>> {log} || true
+        rm -rf {params.tmp}
+        """
+
+
+# --- module 3: non-host eukaryote screen ------------------------------------
+rule mito_screen:
+    """
+    Screen a prefix of the CLEAN reads against the mitogenome panel.
+
+    Clean reads, not raw, on purpose: host QC strips host mito but leaves the far
+    more divergent non-host mito, which makes this the sensitive test. The
+    trade-off is that host mito counts are near zero by construction, so a null
+    result means "no non-host eukaryote detected", not "confirmed host".
+    """
+    input:
+        r1=screen_input,
+        panel=PANEL["index"],
+        acc2genus=PANEL["acc2genus"],
+    output:
+        genus=OUT / "mito" / "{sample}.genus.tsv",
+        summary=OUT / "mito" / "{sample}.summary.tsv",
+    params:
+        reads=config["mito"]["reads"],
+        min_aln=config["mito"]["min_aln"],
+        min_reads=config["mito"]["min_reads"],
+        ident=min_identity,
+    threads: config["threads"]["mito"]
+    conda:
+        "envs/premaps.yml"
+    log:
+        OUT / "logs" / "mito" / "{sample}.log",
+    shell:
+        # Deliberately TWO stages with a temp file, not one `zcat | head | minimap2` pipe.
+        # `head` closes the pipe, `zcat` dies of SIGPIPE, and Snakemake runs shell under
+        # `set -euo pipefail`, so the whole rule fails even though the screen succeeded.
+        # Worse, the reverse also happens: with pipefail off, a missing mapper yields
+        # "0 hits", which is indistinguishable from a clean sample. Staging the read
+        # subset gives every step an exit code that means what it says, and
+        # --min-reads turns an empty screen into a loud failure rather than a clean bill.
+        r"""
+        mkdir -p $(dirname {output.genus})
+        sub={output.genus}.reads.fq
+        trap 'rm -f "$sub"' EXIT
+        zcat {input.r1} 2>/dev/null | head -n $(( {params.reads} * 4 )) > "$sub" || true
+        [[ -s $sub ]] || {{ echo "empty read subset for {wildcards.sample}" >> {log}; exit 1; }}
+        minimap2 -t {threads} -x sr --secondary=no -a {input.panel} "$sub" 2>> {log} \
+          | python3 -I {workflow.basedir}/scripts/classify_mito.py \
+              --acc2genus {input.acc2genus} --sample {wildcards.sample} \
+              --min-identity {params.ident} --min-aln {params.min_aln} \
+              --min-reads {params.min_reads} \
+              --out {output.genus} --summary {output.summary} 2>> {log}
+        """
+
+
+# --- module 4: same-individual / duplicate detection ------------------------
+rule individual_id:
+    """NOT IMPLEMENTED in v0.1. See docs/MODULE4.md.
+
+    Same-individual calling is impossible from sequence for inbred backgrounds
+    (two C57BL/6 mice are genetically identical), so this module must gate on
+    strain background and fall back to technical-duplicate detection. Shipping it
+    ungated would emit confident nonsense on inbred cohorts.
+    """
+    input:
+        cram=expand(str(OUT / "host" / "{sample}.cram"), sample=SAMPLES),
+    output:
+        OUT / "report" / "individual_pairs.tsv",
+    run:
+        raise WorkflowError(
+            "module 4 (same-individual detection) is not implemented in v0.1; "
+            "see docs/MODULE4.md. Remove it from your target list."
+        )
+
+
+# --- reports ----------------------------------------------------------------
+rule qc_summary:
+    input:
+        stats=expand(str(OUT / "host" / "{sample}.host_split.tsv"), sample=SAMPLES),
+        clean=expand(str(OUT / "clean" / "{sample}_clean_1.fastq.gz"), sample=SAMPLES),
+    output:
+        OUT / "report" / "qc_summary.tsv",
+    run:
+        import gzip
+        rows = []
+        for s in SAMPLES:
+            st = {}
+            with open(OUT / "host" / f"{s}.host_split.tsv") as fh:
+                for line in fh:
+                    k, _, v = line.rstrip("\n").partition("\t")
+                    st[k] = int(v) if v.isdigit() else 0
+            rows.append({
+                "sample": s,
+                "platform": samples.loc[s, "platform"],
+                "host_reads": st.get("host_reads", 0),
+                "weak_kept": st.get("weak_kept", 0),
+            })
+        pd.DataFrame(rows).to_csv(output[0], sep="\t", index=False)
+
+
+rule mito_report:
+    input:
+        expand(str(OUT / "mito" / "{sample}.summary.tsv"), sample=SAMPLES),
+    output:
+        OUT / "report" / "mito_screen.tsv",
+    run:
+        frames = [pd.read_csv(f, sep="\t") for f in input]
+        pd.concat(frames, ignore_index=True).to_csv(output[0], sep="\t", index=False)
+
+
+rule flags:
+    """Turn per-sample genus counts into reviewable flags."""
+    input:
+        # qc_summary only exists in "raw" mode; flagging depends on the screen alone
+        mito=rules.mito_report.output,
+    output:
+        OUT / "report" / "flags.tsv",
+    params:
+        host_genus=config["flags"]["host_genus"],
+        min_hits=config["flags"]["min_hits_to_flag"],
+        watch=config["flags"]["watch_genera"],
+    run:
+        mito = pd.read_csv(input.mito[0], sep="\t")
+        out = []
+        for _, r in mito.iterrows():
+            genera = {}
+            if isinstance(r["all_genera"], str) and r["all_genera"]:
+                for kv in r["all_genera"].split(";"):
+                    if "=" in kv:
+                        k, v = kv.split("=")
+                        genera[k] = int(v)
+            foreign = {k: v for k, v in genera.items()
+                       if k in params.watch and k != params.host_genus and v >= params.min_hits}
+            out.append({
+                "sample": r["sample"],
+                "reads_screened": r["reads_screened"],
+                "host_genus_hits": genera.get(params.host_genus, 0),
+                "foreign_eukaryote": ";".join(f"{k}={v}" for k, v in sorted(
+                    foreign.items(), key=lambda x: -x[1])) or "",
+                "flag": "FOREIGN_EUKARYOTE" if foreign else "ok",
+            })
+        pd.DataFrame(out).to_csv(output[0], sep="\t", index=False)

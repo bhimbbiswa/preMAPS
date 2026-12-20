@@ -1,0 +1,74 @@
+# preMAPS configuration.
+samples: samples.tsv
+outdir: results
+start_from: clean      # raw | clean  (see Snakefile)
+
+references:
+  # Host genomes are NOT redistributed with preMAPS; fetch them with
+  #   bash scripts/fetch_refs.sh <mouse|human|both> <dir>
+  # T2T is the default for new work. MGBC 2.0 itself stays on GRCm39, because
+  # both of its cohorts were filtered with GRCm39+PhiX and cohort 1's reads are
+  # gone, so it cannot be redone; mixing the two would break comparability.
+  host_fasta: resources/host/mT2T_CHM13v2_PhiX.fna
+  host_bwa_index: resources/host/mT2T_CHM13v2_PhiX.fna
+
+phix_contig: NC_001422.1
+
+panel:
+  # Lean mitogenome panel: 2,096 sequences, 33 MB FASTA, 87 MB minimap2 index.
+  # Built from RefSeq mitochondrion + Apodemus flavicollis MN122902.1 (absent
+  # from RefSeq). Reproduces an 18,221-sequence panel exactly on both controls
+  # and on 32 informative real samples - see docs/PANEL.md.
+  fasta: resources/panel/mito_lean.fa
+  index: resources/panel/mito_lean.sr.mmi
+  acc2genus: resources/panel/acc2genus.tsv
+
+trim:
+  extra: ""          # trim_galore defaults, matching the catalogue build
+
+host:
+  # The weak-alignment rescue (invariant I3). Do not loosen without re-running
+  # test/test_host_rescue.sh - these values decide whether bacterial reads
+  # sharing a short stretch with the host survive.
+  min_match_bp: 60
+  min_match_frac: 0.8
+  max_divergence: 0.05
+
+mito:
+  reads: 500000      # reads of R1 to screen per sample
+  min_aln: 120       # minimum CIGAR-derived aligned bases (for 150 bp reads)
+  min_reads: 10000   # fail the sample if fewer records were screened (an empty screen is not a clean result)
+
+identity_by_platform:
+  # INVARIANT I2. There is deliberately no global default. ONT R9/Q12 is ~93.7%
+  # accurate, so screening it at 0.95 returns a clean, confident zero.
+  illumina: 0.95
+  ont_r9: 0.90       # declared for completeness; platform not implemented in v0.1
+  ont_r10: 0.97      # idem
+  pacbio_hifi: 0.99  # idem
+
+flags:
+  host_genus: Mus
+  min_hits_to_flag: 3
+  # Genera worth flagging if seen. Keep this explicit rather than "anything
+  # not the host": plant and fungal hits are common and mostly uninformative.
+  watch_genera:
+    - Homo
+    - Rattus
+    - Apodemus
+    - Microtus
+    - Myodes
+    - Micromys
+    - Sorex
+    - Crocidura
+    - Peromyscus
+    - Arvicola
+    - Mesocricetus
+    - Meriones
+    - Cavia
+    - Oryctolagus
+
+threads:
+  trim: 8
+  host: 16
+  mito: 4

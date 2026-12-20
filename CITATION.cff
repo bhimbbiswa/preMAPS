@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+title: "preMAPS: pre-assembly metagenome QC, host removal and provenance screening"
+message: "If you use preMAPS, please cite it using these metadata."
+type: software
+authors:
+  - family-names: Biswa
+    given-names: Bhim Bahadur
+    # orcid: "https://orcid.org/0000-0000-0000-0000"   # <- fill in
+    affiliation: "Pedicord Lab"
+    alias: bhimbbiswa
+    # email: omitted on purpose; see README "Authorship and attribution"
+repository-code: "https://github.com/Pedicord-Lab/preMAPS"
+license: MIT
+version: 0.1.0
+date-released: "2026-12-20"
+keywords:
+  - metagenomics
+  - quality control
+  - host read removal
+  - contamination screening
+  - mitochondrial DNA
+  - Snakemake
