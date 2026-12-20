@@ -12,6 +12,8 @@ set -euo pipefail
 WHAT=${1:?usage: fetch_refs.sh <panel|mouse|human> [dir]}
 DIR=${2:-resources}
 UA="preMAPS/0.1"
+PANEL_REPO="${PREMAPS_PANEL_REPO:-bhimbbiswa/preMAPS}"
+PANEL_TAG="${PREMAPS_PANEL_TAG:-panel-v1.0}"
 PANEL_URL="${PREMAPS_PANEL_URL:-https://github.com/bhimbbiswa/preMAPS/releases/download/panel-v1.0/mito_lean.fa.gz}"
 PANEL_MAP_URL="${PREMAPS_PANEL_MAP_URL:-https://github.com/bhimbbiswa/preMAPS/releases/download/panel-v1.0/acc2genus.tsv}"
 
@@ -24,8 +26,17 @@ case $WHAT in
 panel)
     mkdir -p "$DIR/panel"
     echo "fetching mitogenome panel (8.6 MB)..."
-    get "$PANEL_URL"     "$DIR/panel/mito_lean.fa.gz"
-    get "$PANEL_MAP_URL" "$DIR/panel/acc2genus.tsv"
+    # While the repository is private, release assets are not publicly downloadable
+    # and curl gets a 404. gh uses the authenticated token, so prefer it; plain curl
+    # is the fallback and is what works once the repository is public.
+    if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
+        gh release download "$PANEL_TAG" --repo "$PANEL_REPO" \
+           --pattern 'mito_lean.fa.gz' --pattern 'acc2genus.tsv' \
+           --dir "$DIR/panel" --clobber
+    else
+        get "$PANEL_URL"     "$DIR/panel/mito_lean.fa.gz"
+        get "$PANEL_MAP_URL" "$DIR/panel/acc2genus.tsv"
+    fi
     gunzip -f "$DIR/panel/mito_lean.fa.gz"
     if command -v minimap2 >/dev/null; then
         echo "building minimap2 index (not distributed: an .mmi is tied to the"
