@@ -1,7 +1,7 @@
 # preMAPS configuration.
 samples: samples.tsv
 outdir: results
-start_from: clean      # raw | clean  (see Snakefile)
+start_from: raw      # raw | clean  (see Snakefile)
 
 references:
   # Host genomes are NOT redistributed with preMAPS; fetch them with
@@ -38,6 +38,13 @@ mito:
   reads: 500000      # reads of R1 to screen per sample
   min_aln: 120       # minimum CIGAR-derived aligned bases (for 150 bp reads)
   min_reads: 10000   # fail the sample if fewer records were screened (an empty screen is not a clean result)
+
+host_check:
+  # Confirming the declared host needs RAW reads: host removal strips host
+  # mitochondria, so clean reads cannot show positive evidence of the host.
+  # This screen therefore only runs when start_from: raw.
+  reads: 500000           # reads of raw R1 to screen
+  min_hits_to_confirm: 10 # host mito reads needed before calling CONFIRMED
 
 identity_by_platform:
   # INVARIANT I2. There is deliberately no global default. ONT R9/Q12 is ~93.7%

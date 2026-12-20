@@ -14,5 +14,10 @@ properties:
       for inbred or f1, where individuals are genetically identical.
     type: string
     enum: [inbred, f1, outbred, wild, unknown]
+  expected_host:
+    description: >
+      Declared host genus for this sample, e.g. Mus. Overrides flags.host_genus.
+      Checked against the raw reads in start_from: raw mode.
+    type: string
   individual_id: {type: string}
 required: [sample, fastq_1, fastq_2, platform]

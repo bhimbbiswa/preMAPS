@@ -32,6 +32,12 @@ properties:
       min_aln: {type: integer, minimum: 50}
       min_reads: {type: integer, minimum: 1}
     required: [reads, min_aln, min_reads]
+  host_check:
+    type: object
+    properties:
+      reads: {type: integer, minimum: 10000}
+      min_hits_to_confirm: {type: integer, minimum: 1}
+    required: [reads, min_hits_to_confirm]
   identity_by_platform:
     type: object
     minProperties: 1
@@ -44,4 +50,4 @@ properties:
       watch_genera: {type: array, items: {type: string}, minItems: 1}
     required: [host_genus, min_hits_to_flag, watch_genera]
   threads: {type: object}
-required: [samples, outdir, references, panel, host, mito, identity_by_platform, flags]
+required: [samples, outdir, references, panel, host, mito, host_check, identity_by_platform, flags]

@@ -92,11 +92,19 @@ def r2(wildcards):
     return samples.loc[wildcards.sample, "fastq_2"]
 
 
+def expected_host(sample):
+    """Declared host genus: per-sample column if given, else the config default."""
+    v = samples.loc[sample].get("expected_host", "")
+    return v if v else config["flags"]["host_genus"]
+
+
 # ---------------------------------------------------------------------------
 def final_targets():
     t = [OUT / "report" / "mito_screen.tsv", OUT / "report" / "flags.tsv"]
     if START == "raw":
-        t.append(OUT / "report" / "qc_summary.tsv")
+        # host confirmation needs RAW reads: host removal strips host mitochondria,
+        # so clean reads cannot carry positive evidence of the declared host.
+        t += [OUT / "report" / "qc_summary.tsv", OUT / "report" / "host_check.tsv"]
     return t
 
 
@@ -253,6 +261,95 @@ rule mito_screen:
               --min-reads {params.min_reads} \
               --out {output.genus} --summary {output.summary} 2>> {log}
         """
+
+
+# --- host confirmation (raw mode only) --------------------------------------
+rule host_confirm:
+    """Confirm the sample really comes from the host species it is declared to be.
+
+    This screens the RAW reads, not the clean ones. Host removal strips host
+    mitochondria, so clean reads cannot carry positive evidence of the host: the
+    mito_screen rule sees ~0 host hits by construction and a null result there means
+    "no non-host eukaryote found", never "host confirmed".
+
+    The two screens are therefore complementary and read opposite directions:
+      raw reads   -> positive evidence FOR the declared host  (this rule)
+      clean reads -> sensitive detection of anything else     (rule mito_screen)
+    """
+    input:
+        r1=r1,
+        panel=PANEL["index"],
+        acc2genus=PANEL["acc2genus"],
+    output:
+        genus=OUT / "hostcheck" / "{sample}.genus.tsv",
+        summary=OUT / "hostcheck" / "{sample}.summary.tsv",
+    params:
+        reads=config["host_check"]["reads"],
+        min_aln=config["mito"]["min_aln"],
+        min_reads=config["mito"]["min_reads"],
+        ident=min_identity,
+    threads: config["threads"]["mito"]
+    conda:
+        "envs/premaps.yml"
+    log:
+        OUT / "logs" / "hostcheck" / "{sample}.log",
+    shell:
+        r"""
+        mkdir -p $(dirname {output.genus})
+        sub={output.genus}.reads.fq
+        trap 'rm -f "$sub"' EXIT
+        zcat {input.r1} 2>/dev/null | head -n $(( {params.reads} * 4 )) > "$sub" || true
+        [[ -s $sub ]] || {{ echo "empty read subset for {wildcards.sample}" >> {log}; exit 1; }}
+        minimap2 -t {threads} -x sr --secondary=no -a {input.panel} "$sub" 2>> {log} \
+          | python3 -I {workflow.basedir}/scripts/classify_mito.py \
+              --acc2genus {input.acc2genus} --sample {wildcards.sample} \
+              --min-identity {params.ident} --min-aln {params.min_aln} \
+              --min-reads {params.min_reads} \
+              --out {output.genus} --summary {output.summary} 2>> {log}
+        """
+
+
+rule host_report:
+    """Declared host vs observed host, per sample."""
+    input:
+        expand(str(OUT / "hostcheck" / "{sample}.summary.tsv"), sample=SAMPLES),
+    output:
+        OUT / "report" / "host_check.tsv",
+    params:
+        min_hits=config["host_check"]["min_hits_to_confirm"],
+    run:
+        rows = []
+        for s in SAMPLES:
+            df = pd.read_csv(OUT / "hostcheck" / f"{s}.summary.tsv", sep="\t")
+            r = df.iloc[0]
+            genera = {}
+            if isinstance(r["all_genera"], str) and r["all_genera"]:
+                for kv in r["all_genera"].split(";"):
+                    if "=" in kv:
+                        k, v = kv.split("=")
+                        genera[k] = int(v)
+            want = expected_host(s)
+            got = genera.get(want, 0)
+            top = r["top_genus"]
+            if got >= params.min_hits and top == want:
+                verdict = "CONFIRMED"
+            elif got >= params.min_hits:
+                # declared host is present but is not the dominant mitochondrial signal
+                verdict = f"AMBIGUOUS(top={top})"
+            elif r["hits_total"] == 0:
+                # no mitochondrial reads at all: too shallow, or already host-depleted
+                verdict = "NO_EVIDENCE"
+            else:
+                verdict = f"MISMATCH(top={top})"
+            rows.append({
+                "sample": s,
+                "expected_host": want,
+                "expected_host_reads": got,
+                "observed_top_genus": top,
+                "observed_top_reads": r["top_hits"],
+                "host_check": verdict,
+            })
+        pd.DataFrame(rows).to_csv(output[0], sep="\t", index=False)
 
 
 # --- module 4: same-individual / duplicate detection ------------------------

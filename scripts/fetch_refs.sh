@@ -12,7 +12,8 @@ set -euo pipefail
 WHAT=${1:?usage: fetch_refs.sh <panel|mouse|human> [dir]}
 DIR=${2:-resources}
 UA="preMAPS/0.1"
-PANEL_DOI_URL="${PREMAPS_PANEL_URL:-}"   # set after the Zenodo record exists
+PANEL_URL="${PREMAPS_PANEL_URL:-https://github.com/bhimbbiswa/preMAPS/releases/download/panel-v1.0/mito_lean.fa.gz}"
+PANEL_MAP_URL="${PREMAPS_PANEL_MAP_URL:-https://github.com/bhimbbiswa/preMAPS/releases/download/panel-v1.0/acc2genus.tsv}"
 
 get() {  # get <url> <outfile>
     curl -fsSL -A "$UA" --retry 8 --retry-connrefused --retry-delay 15 \
@@ -22,21 +23,20 @@ get() {  # get <url> <outfile>
 case $WHAT in
 panel)
     mkdir -p "$DIR/panel"
-    if [[ -z $PANEL_DOI_URL ]]; then
-        cat >&2 <<'MSG'
-No panel URL configured yet.
-Either set PREMAPS_PANEL_URL to the Zenodo file URL, or build the panel locally:
-
-  curl -fsSLO https://ftp.ncbi.nlm.nih.gov/refseq/release/mitochondrion/mitochondrion.1.1.genomic.fna.gz
-  curl -fsSLO https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz
-  mkdir -p taxdump && tar -xzf taxdump.tar.gz -C taxdump names.dmp nodes.dmp
-  python3 -I scripts/build_panel.py --refseq mitochondrion.1.1.genomic.fna.gz \
-      --taxdump taxdump --outdir resources/panel --extra-fasta resources/panel/extra_mito.fa
-MSG
+    echo "fetching mitogenome panel (8.6 MB)..."
+    get "$PANEL_URL"     "$DIR/panel/mito_lean.fa.gz"
+    get "$PANEL_MAP_URL" "$DIR/panel/acc2genus.tsv"
+    gunzip -f "$DIR/panel/mito_lean.fa.gz"
+    if command -v minimap2 >/dev/null; then
+        echo "building minimap2 index (not distributed: an .mmi is tied to the"
+        echo "minimap2 version that wrote it)"
+        minimap2 -x sr -d "$DIR/panel/mito_lean.sr.mmi" "$DIR/panel/mito_lean.fa"
+    else
+        echo "minimap2 not on PATH; build the index yourself:" >&2
+        echo "  minimap2 -x sr -d $DIR/panel/mito_lean.sr.mmi $DIR/panel/mito_lean.fa" >&2
         exit 1
     fi
-    get "$PANEL_DOI_URL" "$DIR/panel/mito_lean.fa.gz"
-    gunzip -f "$DIR/panel/mito_lean.fa.gz"
+    echo "panel ready: $(grep -c '^>' "$DIR/panel/mito_lean.fa") sequences"
     ;;
 mouse)
     # T2T C57BL/6J, Nature Genetics 2025, ENA BioProject PRJEB47108.

@@ -31,8 +31,11 @@ conda activate premaps
 
 ```bash
 bash scripts/fetch_refs.sh panel
-minimap2 -x sr -d resources/panel/mito_lean.sr.mmi resources/panel/mito_lean.fa
 ```
+
+This downloads the panel from the GitHub release and builds the minimap2 index. The
+index is built locally rather than distributed, because a `.mmi` is tied to the
+minimap2 version that wrote it.
 
 Build the index locally as shown; it is not distributed, because a `.mmi` is tied to
 the minimap2 version that wrote it.
@@ -105,6 +108,7 @@ SRR0000002   500011          0                                   ok
 | file | contents |
 |---|---|
 | `report/flags.tsv` | one row per sample: clean, or which foreign genus and how many reads |
+| `report/host_check.tsv` | declared host vs observed host (`raw` mode only) |
 | `report/mito_screen.tsv` | full per-sample genus counts |
 | `report/qc_summary.tsv` | host vs microbial read counts (`raw` mode only) |
 | `clean/<sample>_clean_{1,2}.fastq.gz` | host-removed reads, ready to assemble |
@@ -112,13 +116,53 @@ SRR0000002   500011          0                                   ok
 | `mito/<sample>.genus.tsv` | per-sample genus table |
 | `logs/<rule>/<sample>.log` | per-rule logs |
 
+## Confirming the host is what it says it is
+
+As well as flagging foreign eukaryotes, preMAPS checks the positive direction: that each
+sample really comes from the species it is labelled as. Declare the expected genus per
+sample in `samples.tsv`:
+
+```tsv
+sample	fastq_1	fastq_2	platform	host_background	individual_id	expected_host
+M001	...	...	illumina	inbred		Mus
+```
+
+or leave the column blank to use `flags.host_genus` from `config.yml` for every sample.
+`results/report/host_check.tsv` then reports:
+
+```
+sample     expected_host  expected_host_reads  observed_top_genus  observed_top_reads  host_check
+SIM_MOUSE  Mus            400                  Mus                 400                 CONFIRMED
+SIM_WRONG  Rattus         0                    Mus                 400                 MISMATCH(top=Mus)
+```
+
+| verdict | meaning |
+|---|---|
+| `CONFIRMED` | the declared genus is present and is the dominant mitochondrial signal |
+| `MISMATCH(top=X)` | the declared genus is absent; the reads say X — a mislabelled or swapped sample |
+| `AMBIGUOUS(top=X)` | the declared genus is present but X dominates — possible mixture |
+| `NO_EVIDENCE` | no mitochondrial reads at all — too shallow, or already host-depleted |
+
+**This runs in `raw` mode only, and that limitation is not avoidable.** Host removal
+strips host mitochondria, so clean reads cannot carry positive evidence of the host —
+screening them returns ~0 host reads for a correctly labelled sample, which is
+indistinguishable from the wrong species. The two screens read in opposite directions
+and need different inputs:
+
+| screen | input | question |
+|---|---|---|
+| `host_check.tsv` | raw reads | is this the species it claims to be? |
+| `flags.tsv` | clean reads | is anything *else* in here? |
+
 ## How it works
 
 ```
-samples.tsv ──▶ trim ─────────▶ host_split ─────────────▶ mito_screen ──▶ report
-                trim_galore     bwa-mem2                  minimap2 +       flags.tsv
-                                ├─ clean FASTQ ─────────▶ classify_mito    mito_screen.tsv
-                                └─ host CRAM ───────────▶ [module 4, v0.2] qc_summary.tsv
+                  ┌──▶ host_confirm ──────────────────────────▶ host_check.tsv
+                  │    (raw reads: is it the declared species?)
+samples.tsv ──▶ trim ─────────▶ host_split ─────────▶ mito_screen ──▶ flags.tsv
+                trim_galore     bwa-mem2              minimap2 +       mito_screen.tsv
+                                ├─ clean FASTQ ────▶  classify_mito    qc_summary.tsv
+                                └─ host CRAM ──────▶  [module 4, v0.2]
 ```
 
 In `clean` mode, modules 1–2 are skipped and `qc_summary.tsv` is not produced, so a run
@@ -133,6 +177,7 @@ is never credited with QC it did not perform.
 | `fastq_2` | yes | R2. Still required in `clean` mode, though only R1 is screened. |
 | `platform` | yes | `illumina`. Long-read platforms are refused in v0.1 rather than run with short-read settings. |
 | `host_background` | module 4 only | `inbred`, `f1`, `outbred`, `wild`, `unknown`. Ignored by modules 1–3. |
+| `expected_host` | no | declared host genus, e.g. `Mus`. Blank falls back to `flags.host_genus`. Checked in `raw` mode. |
 | `individual_id` | no | known groupings, to validate module 4 when it lands. |
 
 Paths may be absolute or relative to the working directory.
