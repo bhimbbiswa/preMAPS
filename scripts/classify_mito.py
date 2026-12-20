@@ -150,13 +150,15 @@ def main() -> int:
         second = f"{sp_top[1][0]}={sp_top[1][1]}" if len(sp_top) > 1 else ""
         with open(args.summary, "w") as out:
             out.write("sample\treads_screened\thits_total\ttop_genus\ttop_hits"
-                      "\ttop_species\ttop_species_hits\tsecond_species\tall_genera\n")
+                      "\ttop_species\ttop_species_hits\tsecond_species"
+                      "\tall_genera\tall_species\n")
             out.write(
                 f"{args.sample}\t{n_reads}\t{n_pass}\t"
                 f"{top[0][0] if top else 'NONE'}\t{top[0][1] if top else 0}\t"
                 f"{sp_top[0][0] if sp_top else 'NONE'}\t{sp_top[0][1] if sp_top else 0}\t"
                 f"{second}\t"
-                + ";".join(f"{k}={v}" for k, v in counts.most_common(12)) + "\n"
+                + ";".join(f"{k}={v}" for k, v in counts.most_common(12)) + "\t"
+                + ";".join(f"{k}={v}" for k, v in sp_counts.most_common(12)) + "\n"
             )
     print(f"{args.sample}\treads={n_reads}\thits={n_pass}\tgenera={len(counts)}", file=sys.stderr)
     if n_reads < args.min_reads:

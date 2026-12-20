@@ -111,7 +111,7 @@ SRR0000002   500011          0                                   ok
 |---|---|
 | `report/flags.tsv` | one row per sample: clean, or which foreign genus and how many reads |
 | `report/host_check.tsv` | declared host vs observed host (`raw` mode only) |
-| `report/mito_screen.tsv` | full per-sample genus counts |
+| `report/mito_screen.tsv` | per-sample genus **and species** counts (`all_genera`, `all_species`) |
 | `report/qc_summary.tsv` | host vs microbial read counts (`raw` mode only) |
 | `clean/<sample>_clean_{1,2}.fastq.gz` | host-removed reads, ready to assemble |
 | `host/<sample>.cram` | the host reads, kept |
@@ -256,7 +256,9 @@ to pine at >95% identity, so plant mito cannot resolve diet to species — that 
 chloroplast markers.
 
 The lean panel keeps all Mammalia, Nematoda, Platyhelminthes and Apicomplexa plus four
-poultry species: **2,096 sequences, 87 MB index**. It reproduces the full panel's calls
+poultry species: **2,096 sequences covering 2,007 species in 896 genera**, an 87 MB
+index. Rodent coverage is deep — 19 *Rattus*, 14 *Microtus*, 13 *Mus*, 11 *Peromyscus*,
+8 *Apodemus* species, and all four *M. musculus* subspecies. It reproduces the full panel's calls
 on both spiked controls and real samples ([`docs/PANEL.md`](docs/PANEL.md)).
 
 ## Scope

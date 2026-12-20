@@ -43,3 +43,63 @@ separate optional panel, not in the host screen.
 
 The spiked species deliberately include *Apodemus agrarius*, *Microtus arvalis* and
 *Myodes glareolus*, i.e. the animals most likely to be mis-trapped alongside wild mice.
+
+
+## Species-level content
+
+The panel resolves to **species**, and the reports name the species alongside the genus.
+
+| | count |
+|---|---|
+| sequences | 2,096 |
+| genera | 896 |
+| **species** | **2,007** |
+| species represented by more than one mitogenome | 56 |
+
+Coverage of the genera that matter most for rodent work:
+
+| genus | species | genomes |
+|---|---|---|
+| *Rattus* | 19 | 19 |
+| *Crocidura* (white-toothed shrews) | 19 | 19 |
+| *Microtus* (voles) | 14 | 16 |
+| *Mus* | 13 | 17 |
+| *Peromyscus* (deer mice) | 11 | 11 |
+| *Sorex* (red-toothed shrews) | 11 | 11 |
+| *Apodemus* (field mice) | 8 | 8 |
+| *Myodes* | 5 | 5 |
+| *Homo* | 3 | 4 |
+
+The four *Mus musculus* subspecies (*domesticus*, *musculus*, *castaneus*,
+*molossinus*) are all present, as is an unspecified *M. musculus* reference.
+
+## How far down the panel resolves
+
+Measured on simulated 150 bp reads at the default thresholds (≥95% identity over ≥120
+CIGAR-derived aligned bases), 300 reads per taxon, ~1.3% simulated error:
+
+| level | taxa compared | reads to the correct taxon |
+|---|---|---|
+| **Species** | *M. musculus* / *M. spretus* / *M. caroli* | 98.0% / 96.7% / 99.0% |
+| **Subspecies** | *M. m. domesticus* / *musculus* / *castaneus* | 41% / 63% / 91% |
+
+Species assignment is reliable. **Subspecies assignment is not**, and no rank below
+species is reported. Subspecies differ by only ~1–2%, which a 0.95 identity threshold
+cannot separate: most *M. m. domesticus* reads landed on the unspecified *M. musculus*
+reference rather than on the *domesticus* one.
+
+Two limits apply to every species call:
+
+- **A species can only be named if it is in the panel.** Reads from a species that is
+  absent map to the nearest relative present, which produces a confident-looking call
+  for the wrong species. Check the runner-up species and the margin before trusting a
+  call for anything unusual.
+- **Mitochondria are maternally inherited.** For a laboratory strain the call describes
+  the maternal lineage, not the nuclear background. Classical inbred strains carry
+  *M. m. domesticus* mitochondria regardless of the rest of their genome.
+
+Cross-mapping between very close relatives is expected and visible in the output. A real
+human-contaminated sample gives
+`Homo sapiens=118; Homo sp.=7; Homo heidelbergensis=4` — the archaic-human references
+pick up a few modern human reads. This is why `all_species` is reported in full rather
+than only the top hit.
