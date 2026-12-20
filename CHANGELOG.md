@@ -2,6 +2,12 @@
 
 ## v0.1.0 (unreleased)
 
+Pinned tool versions, all current as of 2026-12-20: Snakemake 9.27.2,
+Trim Galore 2.7.0, Cutadapt 5.2, bwa-mem2 2.3, minimap2 2.31, SAMtools 1.25.
+Note that the bwa-mem2 2.3 binary still reports "2.2.1" internally; the conda
+package version is the authoritative one.
+
+
 Numbered fixes/invariants, in the MycoMAPS_v2 style. Each has a test in `test/`.
 
 1. **Identity over CIGAR-derived aligned length, never `len(SEQ)`.** `minimap2 -x sr`
