@@ -20,3 +20,92 @@ keywords:
   - contamination screening
   - mitochondrial DNA
   - Snakemake
+references:
+  - type: article
+    title: "Sustainable data analysis with Snakemake"
+    authors:
+      - family-names: Mölder
+        given-names: Felix
+      - family-names: Köster
+        given-names: Johannes
+    journal: "F1000Research"
+    year: 2021
+    volume: 10
+    start: 33
+    doi: "10.12688/f1000research.29032.1"
+    notes: "Snakemake, the workflow engine"
+  - type: conference-paper
+    title: "Efficient architecture-aware acceleration of BWA-MEM for multicore systems"
+    authors:
+      - family-names: Vasimuddin
+        given-names: Md
+      - family-names: Misra
+        given-names: Sanchit
+      - family-names: Li
+        given-names: Heng
+      - family-names: Aluru
+        given-names: Srinivas
+    collection-title: "IEEE International Parallel and Distributed Processing Symposium (IPDPS)"
+    year: 2019
+    notes: "bwa-mem2, used for host removal"
+  - type: article
+    title: "Minimap2: pairwise alignment for nucleotide sequences"
+    authors:
+      - family-names: Li
+        given-names: Heng
+    journal: "Bioinformatics"
+    year: 2018
+    volume: 34
+    issue: 18
+    start: 3094
+    end: 3100
+    doi: "10.1093/bioinformatics/bty191"
+    notes: "minimap2, used for the mitogenome screen"
+  - type: article
+    title: "Twelve years of SAMtools and BCFtools"
+    authors:
+      - family-names: Danecek
+        given-names: Petr
+      - family-names: Bonfield
+        given-names: James K
+    journal: "GigaScience"
+    year: 2021
+    volume: 10
+    issue: 2
+    doi: "10.1093/gigascience/giab008"
+    notes: "SAMtools"
+  - type: article
+    title: "Cutadapt removes adapter sequences from high-throughput sequencing reads"
+    authors:
+      - family-names: Martin
+        given-names: Marcel
+    journal: "EMBnet.journal"
+    year: 2011
+    volume: 17
+    issue: 1
+    start: 10
+    end: 12
+    doi: "10.14806/ej.17.1.200"
+    notes: "Cutadapt, via Trim Galore"
+  - type: software
+    title: "Trim Galore"
+    authors:
+      - family-names: Krueger
+        given-names: Felix
+    repository-code: "https://github.com/FelixKrueger/TrimGalore"
+    notes: "Read trimming"
+  - type: article
+    title: "Reference sequence (RefSeq) database at NCBI: current status, taxonomic expansion, and functional annotation"
+    authors:
+      - family-names: O'Leary
+        given-names: Nuala A
+      - family-names: Wright
+        given-names: Mathew W
+    journal: "Nucleic Acids Research"
+    year: 2016
+    volume: 44
+    issue: D1
+    start: 733
+    end: 745
+    doi: "10.1093/nar/gkv1189"
+    notes: "Source of the mitogenome panel"

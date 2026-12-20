@@ -282,6 +282,28 @@ preMAPS was written by **Bhim Bahadur Biswa**
 Parts of this code were written and optimised with the assistance of Claude Opus 5
 (Anthropic). The author is solely responsible for the content.
 
+### Please also cite the tools preMAPS depends on
+
+preMAPS is a workflow around other people's software. If you use it, please cite them
+too — they did the hard part.
+
+| tool | version | citation |
+|---|---|---|
+| Snakemake | ≥9.0 | Mölder F, Jablonski KP, Letcher B, *et al.* Sustainable data analysis with Snakemake. *F1000Research* 2021;**10**:33. doi:10.12688/f1000research.29032.1 |
+| bwa-mem2 | 2.3 | Vasimuddin M, Misra S, Li H, Aluru S. Efficient architecture-aware acceleration of BWA-MEM for multicore systems. *IEEE IPDPS* 2019. |
+| minimap2 | 2.31 | Li H. Minimap2: pairwise alignment for nucleotide sequences. *Bioinformatics* 2018;**34**(18):3094–3100. doi:10.1093/bioinformatics/bty191 |
+| SAMtools | 1.22.1 | Danecek P, Bonfield JK, Liddle J, *et al.* Twelve years of SAMtools and BCFtools. *GigaScience* 2021;**10**(2):giab008. doi:10.1093/gigascience/giab008 |
+| Cutadapt | 5.1 | Martin M. Cutadapt removes adapter sequences from high-throughput sequencing reads. *EMBnet.journal* 2011;**17**(1):10–12. doi:10.14806/ej.17.1.200 |
+| Trim Galore | 0.6.10 | Krueger F. Trim Galore. Babraham Bioinformatics. https://github.com/FelixKrueger/TrimGalore |
+
+The mitogenome panel is derived from NCBI RefSeq:
+
+> O'Leary NA, Wright MW, Brister JR, *et al.* Reference sequence (RefSeq) database at
+> NCBI: current status, taxonomic expansion, and functional annotation.
+> *Nucleic Acids Research* 2016;**44**(D1):D733–D745. doi:10.1093/nar/gkv1189
+
+A machine-readable list is in [`CITATION.cff`](CITATION.cff) under `references`.
+
 ## Licence
 
 MIT. See [`LICENSE`](LICENSE).
