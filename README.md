@@ -118,6 +118,31 @@ SRR0000002   500011          0                                   ok
 | `mito/<sample>.genus.tsv` | per-sample genus table |
 | `logs/<rule>/<sample>.log` | per-rule logs |
 
+## Poly-G and two-colour chemistry
+
+**Yes — preMAPS removes poly-G from raw reads, automatically.** NovaSeq and NextSeq use
+two-colour chemistry, where "no signal" is called as **G at high quality** (Q26–34), so
+quality trimming cannot remove it: `-q 20` leaves it untouched because the bases do not
+look bad.
+
+Trim Galore 2.7.0 auto-detects poly-G from the data and trims it by default. Measured on
+a real two-colour library, per 100,000 reads:
+
+| | reads with a ≥20 bp G-run |
+|---|---|
+| raw | 1,755 |
+| after preMAPS defaults | **1** (99.94% removed) |
+| after `--nextseq 20` | 0 |
+
+`--nextseq 20` reaches zero but applies quality-based G trimming, which **removes real
+sequence from four-colour data**: on a four-colour control it trimmed 0.27% more bases
+than the default. Only set it (via `trim.extra` in `config.yml`) for genuinely
+two-colour libraries. `--no_poly_g` disables the auto-detection.
+
+This matters for anything read-level. For assembly it matters less — short-read
+assemblers already collapse poly-G — but a QC report that silently counts poly-G reads
+as real data will misstate yield and duplication.
+
 ## Confirming the host is what it says it is
 
 As well as flagging foreign eukaryotes, preMAPS checks the positive direction: that each

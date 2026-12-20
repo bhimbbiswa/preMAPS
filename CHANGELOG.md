@@ -2,6 +2,11 @@
 
 ## v0.1.0 (unreleased)
 
+**Behaviour change from the Trim Galore upgrade:** 2.7.0 auto-detects and trims
+two-colour poly-G by default; 0.6.10 did not. On a two-colour library this removed
+99.94% of reads carrying a >=20 bp G-run. Reads processed with the old version are not
+equivalent. Disable with `--no_poly_g` if you need the old behaviour.
+
 Pinned tool versions, all current as of 2026-12-20: Snakemake 9.27.2,
 Trim Galore 2.7.0, Cutadapt 5.2, bwa-mem2 2.3, minimap2 2.31, SAMtools 1.25.
 Note that the bwa-mem2 2.3 binary still reports "2.2.1" internally; the conda

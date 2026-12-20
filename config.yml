@@ -24,7 +24,14 @@ panel:
   acc2genus: resources/panel/acc2genus.tsv
 
 trim:
-  extra: ""          # trim_galore defaults
+  # Trim Galore 2.7.0 AUTO-DETECTS two-colour poly-G and trims it by default; 0.6.10
+  # did not, and -q 20 cannot remove it because no-signal G bases are called at Q26-34.
+  # Measured on a two-colour library: 1,755 reads per 100,000 carrying a >=20 bp G-run
+  # fell to 1 under defaults (99.94% removed). Add "--nextseq 20" to force
+  # quality-based G trimming and reach 0 -- but only for genuinely two-colour data:
+  # on a four-colour control it trimmed 0.27% more bases than the default, i.e. it
+  # removes real sequence. Use "--no_poly_g" to turn the auto-detection off.
+  extra: ""          # Trim Galore defaults (poly-G auto-detection ON)
 
 host:
   # The weak-alignment rescue (invariant I3). Do not loosen without re-running
