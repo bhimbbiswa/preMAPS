@@ -14,9 +14,15 @@
 #   I4. Module 3 detects non-host EUKARYOTES via mitochondria. It does not
 #       detect bacterial cross-contamination.
 #   I5. Module 4 refuses to report "same individual" for inbred backgrounds.
+#   I9. Host reads are NEVER written out for a human host. preMAPS runs on human
+#       samples; host reads from a human sample are identifiable human genomic
+#       data, so they are counted and discarded, never saved to disk.
 # =============================================================================
 
 from pathlib import Path
+import os
+import sys
+
 import pandas as pd
 
 configfile: "config.yml"
@@ -34,6 +40,29 @@ OUT = Path(config["outdir"])
 REF = config["references"]
 PANEL = config["panel"]
 THRESH = config["identity_by_platform"]
+
+# INVARIANT I9. Host reads leave the machine only for a NON-HUMAN host.
+#
+# preMAPS screens human samples, so by default the reads that align to the host are
+# identifiable human genomic data. They are counted (host_reads / weak_kept in the
+# per-sample stats) and then discarded; no CRAM is produced and nothing host-derived
+# is written to disk.
+#
+# FAIL-SAFE BY CONSTRUCTION: the test is "is this explicitly a non-human host?", not
+# "is this human?". Anything unset, misspelled or unrecognised therefore discards the
+# host reads. Getting the config wrong can only ever lose a host CRAM you wanted; it
+# can never leak one you did not.
+#
+# The decision lives in scripts/host_policy.py so that this and
+# test/test_invariants.py exercise the same function - a test that re-stated the rule
+# could pass while the pipeline did something else.
+sys.path.insert(0, os.path.join(workflow.basedir, "scripts"))
+from host_policy import keep_host_reads                       # noqa: E402
+
+HOST_SPECIES = config.get("host", {}).get("species", "human")
+KEEP_HOST_READS = keep_host_reads(HOST_SPECIES)
+print(f"[preMAPS] I9: host.species={HOST_SPECIES!r} -> host reads "
+      f"{'KEPT as CRAM' if KEEP_HOST_READS else 'COUNTED AND DISCARDED (no CRAM)'}")
 
 samples = pd.read_csv(config["samples"], sep="\t", dtype=str).set_index("sample", drop=False)
 samples = samples.fillna("")
@@ -142,13 +171,18 @@ rule trim:
 # --- module 2: host removal -------------------------------------------------
 rule host_split:
     """
-    One bwa-mem2 pass -> host CRAM + microbial FASTQ.
+    One bwa-mem2 pass -> microbial FASTQ, plus a host CRAM for a NON-HUMAN host only.
 
     I3, the weak-alignment rescue: a read is host only if it is a CONFIDENT host
     alignment, i.e. (matched >= 60 bp or matched >= 0.8*len) AND NM/aligned <= 0.05.
     Anything weaker is forced back to unmapped and KEPT as microbial, because a
     bacterial read sharing a short stretch with the host would otherwise be lost.
     PhiX (NC_001422.1) is discarded outright: it is neither host nor microbiome.
+
+    I9: with a human host the host stream goes to /dev/null and no CRAM output is
+    declared at all, so there is no path by which human reads reach the disk. The
+    host_reads / weak_kept counts in {output.stats} are unaffected - they are computed
+    downstream of the split, so the QC numbers are identical either way.
     """
     input:
         r1=rules.trim.output.r1,
@@ -156,8 +190,10 @@ rule host_split:
     output:
         clean1=OUT / "clean" / "{sample}_clean_1.fastq.gz",
         clean2=OUT / "clean" / "{sample}_clean_2.fastq.gz",
-        cram=OUT / "host" / "{sample}.cram",
         stats=OUT / "host" / "{sample}.host_split.tsv",
+        # I9: declared only for a non-human host. Snakemake cannot produce, and the
+        # shell below cannot reference, an output that does not exist.
+        **({"cram": OUT / "host" / "{sample}.cram"} if KEEP_HOST_READS else {}),
     params:
         idx=REF["host_bwa_index"],
         fa=REF["host_fasta"],
@@ -165,6 +201,8 @@ rule host_split:
         min_match=config["host"]["min_match_bp"],
         min_frac=config["host"]["min_match_frac"],
         max_div=config["host"]["max_divergence"],
+        keep_host=int(KEEP_HOST_READS),
+        cram=lambda w: str(OUT / "host" / f"{w.sample}.cram") if KEEP_HOST_READS else "",
         tmp=lambda w: str(OUT / "tmp" / w.sample),
     threads: config["threads"]["host"]
     conda:
@@ -173,12 +211,20 @@ rule host_split:
         OUT / "logs" / "host" / "{sample}.log",
     shell:
         r"""
-        mkdir -p {params.tmp} $(dirname {output.cram}) $(dirname {output.clean1})
-        fifo={params.tmp}/host.fifo; rm -f $fifo; mkfifo $fifo
-        awk -F'\t' 'BEGIN{{OFS="\t"}} /^@/ || (!and($2,4) && $3!="{params.phix}")' $fifo \
-          | samtools sort -@ 4 -m 2G -T {params.tmp}/hostsort -O cram \
-              --reference {params.fa} -o {output.cram} - 2>> {log} &
-        hostpid=$!
+        mkdir -p {params.tmp} $(dirname {output.stats}) $(dirname {output.clean1})
+        # I9. keep_host=0 (human, or any unrecognised host) builds NO fifo and NO CRAM
+        # writer: the host stream is discarded inside the pipeline, never written to
+        # disk and then removed. keep_host=1 is the original non-human behaviour.
+        if [ {params.keep_host} -eq 1 ]; then
+            fifo={params.tmp}/host.fifo; rm -f $fifo; mkfifo $fifo
+            awk -F'\t' 'BEGIN{{OFS="\t"}} /^@/ || (!and($2,4) && $3!="{params.phix}")' $fifo \
+              | samtools sort -@ 4 -m 2G -T {params.tmp}/hostsort -O cram \
+                  --reference {params.fa} -o {params.cram} - 2>> {log} &
+            hostpid=$!
+        else
+            fifo=/dev/null
+            hostpid=
+        fi
         bwa-mem2 mem -M -K 100000000 -t {threads} {params.idx} {input.r1} {input.r2} 2>> {log} \
           | samtools view -h -F 2304 - \
           | tee $fifo \
@@ -200,14 +246,13 @@ rule host_split:
                {{ print }}
                END {{ print "host_reads\t" host+0 "\nweak_kept\t" weak+0 > "/dev/stderr" }}' 2> {output.stats} \
           | samtools view -@ 4 -b -f 4 -o {params.tmp}/unmapped.bam -
-        wait $hostpid
-        rm -f $fifo
+        if [ -n "$hostpid" ]; then wait $hostpid; rm -f $fifo; fi
         samtools sort -@ {threads} -n {params.tmp}/unmapped.bam -o {params.tmp}/unmapped_n.bam 2>> {log}
         samtools fastq -@ 4 -1 {params.tmp}/c1.fq -2 {params.tmp}/c2.fq -s /dev/null -0 /dev/null \
             -n {params.tmp}/unmapped_n.bam >> {log} 2>&1
         pigz -p 4 -c {params.tmp}/c1.fq > {output.clean1}
         pigz -p 4 -c {params.tmp}/c2.fq > {output.clean2}
-        samtools index {output.cram} 2>> {log} || true
+        if [ {params.keep_host} -eq 1 ]; then samtools index {params.cram} 2>> {log} || true; fi
         rm -rf {params.tmp}
         """
 
@@ -399,9 +444,16 @@ rule individual_id:
     (two C57BL/6 mice are genetically identical), so this module must gate on
     strain background and fall back to technical-duplicate detection. Shipping it
     ungated would emit confident nonsense on inbred cohorts.
+
+    I9: the host CRAM input is requested only for a non-human host, where it exists.
+    Without this the rule would fail with "missing input files" on a human run, which
+    hides the real reason (the module is not implemented) behind a path that was never
+    supposed to be there. When module 4 lands it must get its genotypes from somewhere
+    other than retained human host reads.
     """
     input:
-        cram=expand(str(OUT / "host" / "{sample}.cram"), sample=SAMPLES),
+        **({"cram": expand(str(OUT / "host" / "{sample}.cram"), sample=SAMPLES)}
+           if KEEP_HOST_READS else {}),
     output:
         OUT / "report" / "individual_pairs.tsv",
     run:

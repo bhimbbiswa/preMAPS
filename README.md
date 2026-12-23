@@ -114,9 +114,17 @@ SRR0000002   500011          0                                   ok
 | `report/mito_screen.tsv` | per-sample genus **and species** counts (`all_genera`, `all_species`) |
 | `report/qc_summary.tsv` | host vs microbial read counts (`raw` mode only) |
 | `clean/<sample>_clean_{1,2}.fastq.gz` | host-removed reads, ready to assemble |
-| `host/<sample>.cram` | the host reads, kept |
+| `host/<sample>.host_split.tsv` | host vs weak-kept read counts (always written) |
+| `host/<sample>.cram` | the host reads — **only for a non-human host** (invariant I9) |
 | `mito/<sample>.genus.tsv` | per-sample genus table |
 | `logs/<rule>/<sample>.log` | per-rule logs |
+
+**No host CRAM is written for a human host.** preMAPS runs on human samples, and the
+reads that align to the host are identifiable human genomic data, so with the default
+`host.species: human` they are counted in `host/<sample>.host_split.tsv` and then
+discarded — no CRAM output is declared and the host stream never reaches the disk.
+Set `host.species` to `mouse`, `rat` or `other` to keep it. The read counts are the
+same either way. See [invariant I9](docs/INVARIANTS.md).
 
 ## Poly-G and two-colour chemistry
 
@@ -287,6 +295,12 @@ index. Rodent coverage is deep — 19 *Rattus*, 14 *Microtus*, 13 *Mus*, 11 *Per
 on both spiked controls and real samples ([`docs/PANEL.md`](docs/PANEL.md)).
 
 ## Scope
+
+preMAPS is built for **human samples**, and the default host reference is human
+(masked T2T-CHM13v2 + PhiX). Host reads are therefore treated as identifiable human
+genomic data: they are counted and discarded, never written out. A non-human host
+(`host.species: mouse | rat | other`) restores the kept `host/<sample>.cram`, because
+retaining host reads is only acceptable when they are not human. Invariant I9.
 
 Module 3 detects **non-host eukaryotes via their mitochondria**. It does **not** detect
 bacterial cross-contamination between samples.

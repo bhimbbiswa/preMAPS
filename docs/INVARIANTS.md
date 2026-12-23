@@ -35,3 +35,21 @@ CANNOT_DETERMINE rather than omitting the file.
 
 **I8. Reference data is fetched with checksums; indexes are built locally**, because
 `.mmi` and `bwa-mem2` index files are tied to the tool version that wrote them.
+
+**I9. Host reads are never written out for a human host.** preMAPS runs on human
+samples, so the reads that align to the host are identifiable human genomic data.
+With `host.species: human` (the default) they are counted in
+`host/<sample>.host_split.tsv` as `host_reads` / `weak_kept` and then discarded: no
+CRAM output is declared, no fifo or CRAM writer is created, and the host stream is
+dropped inside the pipeline rather than written and later deleted. `mouse`, `rat` or
+`other` restore the kept `host/<sample>.cram`, which is what feeds host-genetics work
+on non-human hosts.
+
+The test is "is this explicitly a non-human host?", never "is this human?", so an
+unset, misspelled or unrecognised `species` discards the host reads. A config mistake
+can only cost a CRAM you wanted; it cannot leak one you did not. For the same reason
+`species` is not `required` in the schema and is not an enum - a typo must fall
+through to the safe branch, not abort the run.
+
+The QC numbers are identical either way: `host_reads` and `weak_kept` are computed
+downstream of the split, so discarding the host stream costs no reporting.

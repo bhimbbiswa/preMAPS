@@ -2,6 +2,24 @@
 
 ## v0.1.0 (unreleased)
 
+**Invariant I9 - human host reads are never written to disk.** `host_split` previously
+declared `host/<sample>.cram` as an unconditional output and the README advertised it as
+"the host reads, kept". Since preMAPS runs on human samples with a human host reference
+by default, every run wrote identifiable human genomic data to disk. The CRAM output is
+now declared only when `host.species` names an explicitly non-human host; with the
+default `human` there is no CRAM output, no fifo and no CRAM writer, and the host stream
+is discarded inside the pipeline rather than written and later removed. `host_reads` and
+`weak_kept` counts are unchanged, so no reporting is lost.
+
+The check is an allowlist of non-human hosts, so an unset, misspelled or unanticipated
+`species` discards the host reads: a config mistake can cost a CRAM you wanted, never
+leak one you did not. `species` is deliberately neither `required` nor an enum in the
+schema so a typo falls through to the safe branch instead of aborting the run. The
+decision lives in `scripts/host_policy.py` and is covered by 13 cases in
+`test/test_invariants.py`. Module 4's host-CRAM input is likewise requested only for a
+non-human host, so a human run reaches its "not implemented" error rather than failing
+on a missing path.
+
 **Behaviour change from the Trim Galore upgrade:** 2.7.0 auto-detects and trims
 two-colour poly-G by default; 0.6.10 did not. On a two-colour library this removed
 99.94% of reads carrying a >=20 bp G-run. Reads processed with the old version are not

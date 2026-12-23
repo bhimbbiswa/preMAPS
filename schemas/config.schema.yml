@@ -21,6 +21,11 @@ properties:
   host:
     type: object
     properties:
+      # I9. Deliberately NOT in `required`, and deliberately not an enum: an absent
+      # or unrecognised species must fall through to the safe branch (host reads
+      # discarded), not abort the run. An enum here would turn a typo into a crash
+      # instead of into the conservative behaviour.
+      species: {type: string}
       min_match_bp: {type: integer, minimum: 1}
       min_match_frac: {type: number, minimum: 0, maximum: 1}
       max_divergence: {type: number, minimum: 0, maximum: 1}

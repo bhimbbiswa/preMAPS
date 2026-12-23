@@ -79,6 +79,25 @@ counts, sp, _, n_pass = classify(
 check("genus", dict(counts), {"Mus": 1})
 check("species", dict(sp), {"Mus musculus": 1})
 
+print("\nI9 - host reads are written ONLY for an explicitly non-human host")
+from host_policy import keep_host_reads  # noqa: E402
+# the default and the documented human setting: never keep
+check("default (absent -> 'human')", keep_host_reads("human"), False)
+check("Homo sapiens spelled out", keep_host_reads("Homo sapiens"), False)
+check("None", keep_host_reads(None), False)
+check("empty string", keep_host_reads(""), False)
+# the fail-safe: a typo must DISCARD, not keep and not crash
+check("typo 'mose' discards", keep_host_reads("mose"), False)
+check("typo 'humn' discards", keep_host_reads("humn"), False)
+check("unanticipated host discards", keep_host_reads("zebrafish"), False)
+check("number does not crash", keep_host_reads(7), False)
+# explicitly non-human hosts keep the CRAM, case and whitespace tolerant
+check("mouse", keep_host_reads("mouse"), True)
+check("Mus musculus underscore", keep_host_reads("Mus_musculus"), True)
+check("  MOUSE  (case/space)", keep_host_reads("  MOUSE  "), True)
+check("rat", keep_host_reads("rat"), True)
+check("other", keep_host_reads("other"), True)
+
 print()
 if FAILURES:
     print(f"{len(FAILURES)} FAILURE(S)")

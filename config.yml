@@ -34,6 +34,18 @@ trim:
   extra: ""          # Trim Galore defaults (poly-G auto-detection ON)
 
 host:
+  # INVARIANT I9. Whether the host reads are kept.
+  #   human (default) -> host reads are COUNTED AND DISCARDED. No CRAM is written.
+  #                      preMAPS runs on human samples, and reads that align to a
+  #                      human host are identifiable human genomic data, so they do
+  #                      not go to disk.
+  #   mouse | rat | other -> host/<sample>.cram is written and kept, which is what
+  #                      feeds host-genetics work on non-human hosts.
+  # Fail-safe: the code asks "is this explicitly non-human?". Anything unset,
+  # misspelled or unrecognised discards the host reads, so a config mistake can only
+  # cost you a CRAM you wanted - never leak one you did not.
+  species: human
+
   # The weak-alignment rescue (invariant I3). Do not loosen without re-running
   # test/test_host_rescue.sh - these values decide whether bacterial reads
   # sharing a short stretch with the host survive.
