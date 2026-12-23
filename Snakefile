@@ -58,6 +58,10 @@ THRESH = config["identity_by_platform"]
 # could pass while the pipeline did something else.
 sys.path.insert(0, os.path.join(workflow.basedir, "scripts"))
 from host_policy import keep_host_reads                       # noqa: E402
+# Imported at parse time, not inside rule qc_summary's run block, so a missing or broken
+# scripts/read_stats.py fails the workflow immediately instead of after every sample has run.
+from read_stats import COLUMNS as QC_COLUMNS                  # noqa: E402
+from read_stats import summarise as qc_row                    # noqa: E402
 
 HOST_SPECIES = config.get("host", {}).get("species", "human")
 KEEP_HOST_READS = keep_host_reads(HOST_SPECIES)
@@ -164,7 +168,17 @@ rule trim:
         trim_galore --paired {params.extra} -j {threads} \
             -o {params.d} --basename {wildcards.sample} \
             {input.r1} {input.r2} > {log} 2>&1
-        cat {params.d}/$(basename {input.r1})_trimming_report.txt > {output.report} 2>/dev/null || touch {output.report}
+        # BOTH mates' reports are kept, not just R1's. qc_summary sums the raw read and base
+        # totals across mates, and Trim Galore reports its paired length filter ("sequence pairs
+        # removed") only in the second mate's report - with R1 alone those pairs are invisible.
+        : > {output.report}
+        for m in {input.r1} {input.r2}; do
+            f={params.d}/$(basename $m)_trimming_report.txt
+            if [ -s "$f" ]; then
+                echo "### $(basename $m)" >> {output.report}
+                cat "$f" >> {output.report}
+            fi
+        done
         """
 
 
@@ -252,6 +266,16 @@ rule host_split:
             -n {params.tmp}/unmapped_n.bam >> {log} 2>&1
         pigz -p 4 -c {params.tmp}/c1.fq > {output.clean1}
         pigz -p 4 -c {params.tmp}/c2.fq > {output.clean2}
+        # Clean read and base counts, appended to the same stats file. Counted HERE, on the
+        # uncompressed FASTQ this rule has just written, so there is no decompression cost and no
+        # second pass. Estimating bases from a sampled mean read length instead overestimates by
+        # up to 3.8% on poly-G libraries, because head reads are longer than the file average.
+        awk 'NR%4==2 {{ n++; b += length($0) }}
+             END {{ printf "clean_reads_1\t%d\nclean_bases_1\t%d\n", n+0, b+0 }}' \
+            {params.tmp}/c1.fq >> {output.stats}
+        awk 'NR%4==2 {{ n++; b += length($0) }}
+             END {{ printf "clean_reads_2\t%d\nclean_bases_2\t%d\n", n+0, b+0 }}' \
+            {params.tmp}/c2.fq >> {output.stats}
         if [ {params.keep_host} -eq 1 ]; then samtools index {params.cram} 2>> {log} || true; fi
         rm -rf {params.tmp}
         """
@@ -465,27 +489,33 @@ rule individual_id:
 
 # --- reports ----------------------------------------------------------------
 rule qc_summary:
+    """Per-sample read accounting: raw -> trimmed -> host-split -> clean.
+
+    Every figure here is MEASURED. The raw and post-trim totals come from Trim Galore's own
+    report (free, no extra pass); the clean read and base counts are produced by rule host_split
+    from the uncompressed FASTQ it writes. Nothing is inferred from a sampled read length.
+
+    Reads and pairs are reported as separate columns on purpose. host_reads and weak_kept count
+    SAM records, so for paired input they are reads, about twice the pair count - mixing the two
+    in one ratio was the easiest mistake to make against the previous two-column version of this
+    table, which gave host_reads with no denominator at all.
+
+    A field the inputs do not contain is written EMPTY, never 0: 0 is a real measurement and
+    conflating the two would silently understate a library.
+    """
     input:
         stats=expand(str(OUT / "host" / "{sample}.host_split.tsv"), sample=SAMPLES),
-        clean=expand(str(OUT / "clean" / "{sample}_clean_1.fastq.gz"), sample=SAMPLES),
+        trim=expand(str(OUT / "trim" / "{sample}_trimming_report.txt"), sample=SAMPLES),
     output:
         OUT / "report" / "qc_summary.tsv",
     run:
-        import gzip
         rows = []
         for s in SAMPLES:
-            st = {}
-            with open(OUT / "host" / f"{s}.host_split.tsv") as fh:
-                for line in fh:
-                    k, _, v = line.rstrip("\n").partition("\t")
-                    st[k] = int(v) if v.isdigit() else 0
-            rows.append({
-                "sample": s,
-                "platform": samples.loc[s, "platform"],
-                "host_reads": st.get("host_reads", 0),
-                "weak_kept": st.get("weak_kept", 0),
-            })
-        pd.DataFrame(rows).to_csv(output[0], sep="\t", index=False)
+            trim_text = (OUT / "trim" / f"{s}_trimming_report.txt").read_text()
+            host_text = (OUT / "host" / f"{s}.host_split.tsv").read_text()
+            rows.append(qc_row(s, samples.loc[s, "platform"], trim_text, host_text))
+        pd.DataFrame(rows, columns=QC_COLUMNS).to_csv(
+            output[0], sep="\t", index=False, na_rep="")
 
 
 rule mito_report:

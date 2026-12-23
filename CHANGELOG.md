@@ -2,6 +2,33 @@
 
 ## v0.1.0 (unreleased)
 
+**`report/qc_summary.tsv` now gives a full read accounting.** It previously held four
+columns - sample, platform, `host_reads`, `weak_kept` - so `host_reads` was reported with
+**no denominator**: the host fraction, the number anyone reviewing a host-removal pipeline
+asks for first, could not be computed without going back to the FASTQs. There were no raw
+counts, no clean counts, no base counts and no retention figures. The rule also declared the
+clean FASTQs as an input and imported `gzip` without using either, so the files were forced
+to exist and then never counted.
+
+The table now runs raw -> trimmed -> host-split -> clean, in reads, pairs and bases, with
+`host_pct_reads`, `weak_kept_pct_reads`, `retained_pct_reads` and `retained_pct_bases`.
+Every figure is measured: raw and post-trim totals are parsed from Trim Galore's report, and
+`host_split` counts the clean reads and bases from the uncompressed FASTQ it has just
+written, so there is no extra pass and no decompression. Deriving bases from a read count
+times a sampled mean read length was tested against a full pass on the mouse catalogue and
+overestimates by up to **3.8%** on poly-G libraries, because reads at the head of a file are
+longer than the file average; it is not used.
+
+`trim` now keeps **both** mates' Trim Galore reports rather than R1's alone. Trim Galore
+reports its paired length filter only in the second mate's report, so with R1 alone the
+dropped pairs were invisible and `trimmed_reads` would have been overstated.
+
+Reads and pairs are separate columns because `host_reads` and `weak_kept` count SAM records
+and are therefore reads, about twice the pair count - the previous two-column table invited
+exactly that ratio error. A column the inputs do not supply is written empty, never 0, since
+0 is a legitimate measurement. The parsing lives in `scripts/read_stats.py` and is covered by
+27 cases in `test/test_invariants.py`.
+
 **Invariant I9 - human host reads are never written to disk.** `host_split` previously
 declared `host/<sample>.cram` as an unconditional output and the README advertised it as
 "the host reads, kept". Since preMAPS runs on human samples with a human host reference

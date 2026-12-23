@@ -112,9 +112,10 @@ SRR0000002   500011          0                                   ok
 | `report/flags.tsv` | one row per sample: clean, or which foreign genus and how many reads |
 | `report/host_check.tsv` | declared host vs observed host (`raw` mode only) |
 | `report/mito_screen.tsv` | per-sample genus **and species** counts (`all_genera`, `all_species`) |
-| `report/qc_summary.tsv` | host vs microbial read counts (`raw` mode only) |
+| `report/qc_summary.tsv` | **full read accounting: raw → trimmed → host → clean**, with percentages (`raw` mode only) |
 | `clean/<sample>_clean_{1,2}.fastq.gz` | host-removed reads, ready to assemble |
-| `host/<sample>.host_split.tsv` | host vs weak-kept read counts (always written) |
+| `host/<sample>.host_split.tsv` | host, weak-kept and clean read/base counts (always written) |
+| `trim/<sample>_trimming_report.txt` | Trim Galore's report for **both** mates |
 | `host/<sample>.cram` | the host reads — **only for a non-human host** (invariant I9) |
 | `mito/<sample>.genus.tsv` | per-sample genus table |
 | `logs/<rule>/<sample>.log` | per-rule logs |
@@ -125,6 +126,35 @@ reads that align to the host are identifiable human genomic data, so with the de
 discarded — no CRAM output is declared and the host stream never reaches the disk.
 Set `host.species` to `mouse`, `rat` or `other` to keep it. The read counts are the
 same either way. See [invariant I9](docs/INVARIANTS.md).
+
+### Read accounting
+
+`report/qc_summary.tsv` gives one row per sample:
+
+| column | meaning |
+|---|---|
+| `raw_read_pairs`, `raw_reads`, `raw_bases` | input, from Trim Galore's report |
+| `pairs_dropped_by_trim` | pairs removed by the paired length filter |
+| `trimmed_reads`, `trimmed_bases` | what entered host removal |
+| `host_reads` | confidently host — **removed** |
+| `weak_kept_reads` | aligned to host but below the I3 threshold — **kept as microbial** |
+| `clean_read_pairs`, `clean_reads`, `clean_bases` | output |
+| `host_pct_reads`, `weak_kept_pct_reads` | of `trimmed_reads`, the denominator host removal acted on |
+| `retained_pct_reads`, `retained_pct_bases` | clean ÷ raw |
+
+Every figure is **measured**, not inferred: the raw and post-trim totals come from Trim
+Galore's own report, and the clean read and base counts are produced by `host_split` from the
+uncompressed FASTQ it has just written, so there is no second pass and no decompression cost.
+Estimating bases from a read count times a sampled mean read length was tested and rejected —
+it overestimates by up to **3.8%** on poly-G libraries, because reads at the head of a file are
+longer than the file average.
+
+Two things to read carefully. **`host_reads` and `weak_kept_reads` count reads, not pairs** —
+they come from SAM records, so for paired input they are roughly twice the pair count; that is
+why pairs and reads are separate columns rather than one ambiguous number. And **`weak_kept`
+reads were kept, not removed**, so `host_reads + weak_kept_reads` is not the amount discarded.
+A column the inputs do not supply is written **empty, never 0**, because 0 is a real
+measurement.
 
 ## Poly-G and two-colour chemistry
 

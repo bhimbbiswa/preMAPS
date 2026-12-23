@@ -98,6 +98,69 @@ check("  MOUSE  (case/space)", keep_host_reads("  MOUSE  "), True)
 check("rat", keep_host_reads("rat"), True)
 check("other", keep_host_reads("other"), True)
 
+print("\nread accounting - qc_summary reports measured figures, and never 0 for 'unknown'")
+from read_stats import parse_host_split, parse_trim_report, pct, summarise  # noqa: E402
+
+_R1 = """### s_1.fastq.gz
+Total reads processed:              40,207,799
+Reads written (passing filters):    40,207,799 (100.0%)
+Total basepairs processed: 6,071,377,649 bp
+Total written (filtered):  6,014,401,439 bp (99.1%)
+"""
+_R2 = """### s_2.fastq.gz
+Total reads processed:              40,207,799
+Reads written (passing filters):    40,207,799 (100.0%)
+Total basepairs processed: 6,071,377,649 bp
+Total written (filtered):  6,000,000,000 bp (98.8%)
+
+Number of sequence pairs removed because at least one read was shorter than the length
+cutoff (20 bp): 207,799 (0.52%)
+"""
+both = _R1 + _R2
+t = parse_trim_report(both)
+check("raw reads summed over both mates", t["raw_reads"], 80415598)
+check("raw bases summed over both mates", t["raw_bases"], 12142755298)
+check("trimmed bases summed", t["trimmed_bases"], 12014401439)
+check("mates counted", t["mates_in_report"], 2)
+# the pair-filter line is per PAIR, so it is taken once even if both reports carry it
+check("pairs dropped taken once, not summed", t["pairs_dropped"], 207799)
+check("R1 alone sees no dropped pairs", parse_trim_report(_R1)["pairs_dropped"], None)
+check("R1 alone counts one mate", parse_trim_report(_R1)["mates_in_report"], 1)
+# an absent field must be None, never 0 - 0 is a real measurement
+check("empty report -> raw_reads None", parse_trim_report("")["raw_reads"], None)
+check("empty report -> raw_bases None", parse_trim_report("")["raw_bases"], None)
+check("garbage report does not crash", parse_trim_report("not a report")["raw_reads"], None)
+
+hs = ("host_reads\t1000\nweak_kept\t50\n"
+      "clean_reads_1\t39000000\nclean_bases_1\t5800000000\n"
+      "clean_reads_2\t39000000\nclean_bases_2\t5790000000\n")
+h = parse_host_split(hs)
+check("host_split host_reads", h["host_reads"], 1000)
+check("host_split clean_bases_2", h["clean_bases_2"], 5790000000)
+check("non-integer value -> None, no crash",
+      parse_host_split("host_reads\tNA\n")["host_reads"], None)
+check("blank line ignored", "" in parse_host_split("\nhost_reads\t5\n"), False)
+
+check("pct normal", pct(1, 4), 25.0)
+check("pct zero denominator -> None not 0", pct(1, 0), None)
+check("pct None numerator -> None", pct(None, 10), None)
+check("pct zero numerator is a real 0.0", pct(0, 10), 0.0)
+
+row = summarise("s1", "illumina", both, hs)
+check("raw_read_pairs halves the two-mate total", row["raw_read_pairs"], 40207799)
+check("trimmed_reads excludes dropped pairs", row["trimmed_reads"], 2 * (40207799 - 207799))
+check("clean_reads summed over mates", row["clean_reads"], 78000000)
+check("clean_bases summed over mates", row["clean_bases"], 11590000000)
+# host removal acts on TRIMMED reads, so the raw count is the wrong denominator
+check("host_pct_reads uses the trimmed denominator", row["host_pct_reads"], pct(1000, 80000000))
+check("retained_pct_bases vs raw bases",
+      row["retained_pct_bases"], pct(11590000000, 12142755298))
+# a sample whose clean counts never got written must read empty, not 100% retained
+bare = summarise("s2", "illumina", both, "host_reads\t10\nweak_kept\t0\n")
+check("missing clean counts -> clean_reads None", bare["clean_reads"], None)
+check("missing clean counts -> retained_pct_bases None", bare["retained_pct_bases"], None)
+check("host_reads still reported", bare["host_reads"], 10)
+
 print()
 if FAILURES:
     print(f"{len(FAILURES)} FAILURE(S)")
