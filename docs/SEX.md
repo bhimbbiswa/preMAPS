@@ -39,12 +39,22 @@ duplicate rate, none of which are comparable between samples. Lengths come from 
 header the reads were actually mapped against, not from a config file, so they cannot drift
 out of step with the reference.
 
-### Why MAPQ and not a PAR mask
+### Why MAPQ and not a mappability mask
 
-The pseudoautosomal regions are identical on X and Y, so a PAR read maps equally well to
-both, gets MAPQ 0, and is excluded by the MAPQ threshold alone. Y repeats shared with the
-autosomes are degraded the same way. A MAPQ filter therefore does the work a PAR BED file
-would do, with no coordinate file to maintain per reference.
+Y repeats shared with the autosomes map ambiguously, get MAPQ 0 and are excluded by the MAPQ
+threshold alone, with no coordinate file to maintain per reference.
+
+**It does not remove the mouse PAR, and an earlier version of this document wrongly said it
+did.** Measured on the 439 CRAMs in 1 Mb windows (see below): the distal megabase of GRCm39
+chrY, 90.0–91.46 Mb, carries equal signal in both sexes — male/female = 1.03 — so those reads
+are clearing MAPQ 30 rather than being thrown out as ambiguous. The chrY PAR is effectively
+uniquely mappable on this reference. It supplies **5.00% of a male's chrY reads and 18.21% of
+a female's**, and that asymmetry is part of why the two `y_ratio` ranges overlap at all. The
+same PAR on chrX is only 0.30% / 0.18%, because chrX has 169 Mb of mappable sequence to
+measure it against and chrY has very little.
+
+It is nonetheless **not excluded**, because excluding it does not help the rule that ships —
+see "What a region restriction would and would not buy" below.
 
 ## Calibration — and what it cost
 
@@ -82,6 +92,49 @@ The shipped operating point was chosen for coverage: 364 of 431 called, 67 undet
 **"Agreement", not accuracy.** The comparator is the submitted `sex` field, which is itself
 unverified. These figures bound the error rate; they do not measure it. A disagreement may
 be the metadata's.
+
+## What a region restriction would and would not buy
+
+Scanned chrY and chrX in 1 Mb windows across all 439 CRAMs to ask whether a sub-region beats
+the whole chromosome. Window choice and the cut were fitted on a random half and applied to
+the other half, 200 times.
+
+Restricting to the male-specific short arm makes things **worse**, which is the opposite of
+the obvious expectation. Females carry heavy chrY signal over the first 6 Mb — male/female is
+only 1.64 at 1–2 Mb and 1.77 at 2–3 Mb — because the X–Y gametologs (*Uty/Utx*,
+*Ddx3y/Ddx3x*, *Kdm5d/Kdm5c*, *Eif2s3y/Eif2s3x*, *Zfy/Zfx*) are similar enough to attract
+chrX reads and divergent enough that some clear MAPQ 30. The short arm is the least specific
+part of chrY, not the most.
+
+| chrY region, y-alone best cut | held-out agreement |
+|---|---|
+| whole chrY | 96.12% |
+| chrY minus the PAR megabase | 96.93% |
+| 25 windows where females have zero median signal | 95.87% |
+| 0–9 Mb | 94.7% (fitted) |
+| 0–2 Mb | 91.4% (fitted) |
+
+Dropping the PAR is the only restriction that gains anything on that metric — and under the
+**two-statistic rule that actually ships** the gain vanishes, because `x_ratio` is already
+screening out the samples the PAR hurts:
+
+| | called | agreement |
+|---|---|---|
+| whole chrY, x gates 0.65/0.72 (shipped) | 84.1% | **98.37%** |
+| chrY minus the PAR, same gates | 84.5% | 98.31% |
+
+So the counter stays on whole chromosomes. Selecting windows by where females happen to have
+no signal also fails: those windows are specific but shallow, and the lost depth cancels the
+gained specificity.
+
+### Why the reference cannot be upgraded either
+
+The obvious alternative — switch the mouse host reference to T2T — is not available.
+**C57BL_6J_T2T_v1 (GCA_964188535.1, EMBL-EBI, 2024-06-23) contains chr1–chr19 and 218
+unplaced scaffolds, with no chrX or chrY assembled molecule at all.** The only mouse T2T
+assembly carrying both is `T2T_mhaESC_v1.5` (GCA_056825265.1, Westlake University, 2026-04),
+a haploid embryonic stem cell line of *Mus musculus domesticus* rather than C57BL/6J.
+GRCm39 is both the calibrated reference and the only practical one.
 
 ## Two failure modes that are made loud on purpose
 

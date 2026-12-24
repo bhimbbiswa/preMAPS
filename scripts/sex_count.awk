@@ -15,11 +15,21 @@
 # unmapped records carry RNAME "*", so no bit test is needed here and this file is plain
 # POSIX awk.
 #
-# WHY MAPQ AND NOT COORDINATE MASKING. The pseudoautosomal regions are identical on X and Y,
-# so a PAR read maps equally well to both, gets MAPQ 0, and is excluded by the MAPQ filter
-# alone. The same is true of Y repeats shared with the autosomes. A MAPQ threshold therefore
-# does the work a PAR BED file would do, with no coordinate file to keep in step with the
-# reference.
+# WHY MAPQ AND NOT COORDINATE MASKING. Y repeats shared with the autosomes map ambiguously,
+# get MAPQ 0 and are excluded by the MAPQ filter alone, with no coordinate file to keep in
+# step with the reference.
+#
+# IT DOES NOT, HOWEVER, REMOVE THE MOUSE PAR - measured, not assumed. On GRCm39 the distal
+# megabase of chrY (90.0-91.46 Mb) carries equal signal in both sexes (male/female = 1.03),
+# so those reads are reaching MAPQ >= 30 rather than being discarded as ambiguous; the chrY
+# PAR is effectively uniquely mappable there. It supplies 5.00% of a male's chrY reads and
+# 18.21% of a female's, and that asymmetry is part of why the male and female y_ratio ranges
+# overlap at all. On chrX the same PAR is only 0.30% / 0.18%, because chrX has far more
+# uniquely mappable sequence to measure it against.
+#
+# It is deliberately NOT excluded. Under the two-statistic rule the x_ratio gate already
+# screens out the samples the PAR hurts, and excluding it changes held-out performance by
+# +0.4 pp of coverage and -0.06 pp of agreement - i.e. not at all. See docs/SEX.md.
 #
 # Inputs (all -v):
 #   Y, X, A  comma-separated contig names for chrY, chrX and the autosomes
