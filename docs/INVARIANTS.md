@@ -40,10 +40,17 @@ CANNOT_DETERMINE rather than omitting the file.
 samples, so the reads that align to the host are identifiable human genomic data.
 With `host.species: human` (the default) they are counted in
 `host/<sample>.host_split.tsv` as `host_reads` / `weak_kept` and then discarded: no
-CRAM output is declared, no fifo or CRAM writer is created, and the host stream is
-dropped inside the pipeline rather than written and later deleted. `mouse`, `rat` or
-`other` restore the kept `host/<sample>.cram`, which is what feeds host-genetics work
-on non-human hosts.
+CRAM output is declared, no CRAM writer is created, and the host stream is dropped
+inside the pipeline rather than written and later deleted. `mouse`, `rat` or `other`
+restore the kept `host/<sample>.cram`, which is what feeds host-genetics work on
+non-human hosts.
+
+Module 5 (sex determination) reads that same host stream, so with `sex.enabled: true`
+the fifo now exists for a human host too - the counter is its consumer. What I9 forbids
+is a host read reaching disk, and that still holds: the counter emits integers only
+(`PASSTHRU` is `keep_host`, so for a human host it prints nothing), there is no sink
+behind it and no CRAM output is declared. `sex.enabled: false` restores the earlier
+behaviour exactly, with no fifo at all.
 
 The test is "is this explicitly a non-human host?", never "is this human?", so an
 unset, misspelled or unrecognised `species` discards the host reads. A config mistake

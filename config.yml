@@ -94,6 +94,57 @@ flags:
     - Cavia
     - Oryctolagus
 
+sex:
+  # MODULE 5. Sex determination from the host alignments, counted IN STREAM by
+  # scripts/sex_count.awk while rule host_split runs. It therefore works for a human host
+  # too, where invariant I9 forbids writing any host read to disk: the counts are taken as
+  # the reads go past and the reads are then discarded.
+  enabled: true
+  min_mapq: 30             # also excludes the pseudoautosomal regions - see sex_count.awk
+
+  # Which entry of `contigs` below the reads were mapped to. Set this to match
+  # references.host_fasta. Getting it wrong is caught, not silently tolerated: contig names
+  # named here but absent from the reference are reported and the call is withheld.
+  #
+  # The default pairs with host.species: human. A MOUSE run changes BOTH together:
+  #   host:  {species: mouse}        sex: {reference: grcm39}
+  # and a mismatch between the two prints a warning at parse time.
+  reference: chm13v2
+
+  # The operating point, frozen 2026-12-24 on 439 mouse CRAMs. 84% of samples called, 98.4%
+  # agreement with the submitted sex. See docs/SEX.md before changing anything here.
+  y_ratio_cut: 0.03171     # male if y_ratio >= cut
+  x_ratio_male_max: 0.65   # ... and x_ratio <= this
+  x_ratio_female_min: 0.72 # female if y_ratio < cut and x_ratio >= this
+  min_autosome_reads: 100000
+
+  contigs:
+    # calibrated: whether the shipped thresholds were derived on THIS reference. They are
+    # properties of the reference's Y assembly, not of biology, so a reference with a more
+    # complete Y shifts y_ratio directly. Counts are always reported; the call is emitted
+    # only when calibrated is true.
+    grcm39:
+      # GCF_000001635.27, RefSeq accessions (GRCm39 FASTA headers are not "chr" names).
+      calibrated: true
+      y: [NC_000087.8]
+      x: [NC_000086.8]
+      autosomes: [NC_000067.7, NC_000068.8, NC_000069.7, NC_000070.7, NC_000071.7,
+                  NC_000072.7, NC_000073.7, NC_000074.7, NC_000075.7, NC_000076.7,
+                  NC_000077.7, NC_000078.7, NC_000079.7, NC_000080.7, NC_000081.7,
+                  NC_000082.7, NC_000083.7, NC_000084.7, NC_000085.7]
+    chm13v2:
+      # GCA_009914755.4 T2T-CHM13v2.0, GenBank accessions as they appear in the FASTA that
+      # scripts/fetch_refs.sh human downloads. NOT calibrated: the thresholds come from mouse
+      # GRCm39 and CHM13's Y is a complete assembly, so they do not transfer. The counts are
+      # still produced, which is what a human run needs.
+      calibrated: false
+      y: [CP086569.2]
+      x: [CP068255.2]
+      autosomes: [CP068277.2, CP068276.2, CP068275.2, CP068274.2, CP068273.2, CP068272.2,
+                  CP068271.2, CP068270.2, CP068269.2, CP068268.2, CP068267.2, CP068266.2,
+                  CP068265.2, CP068264.2, CP068263.2, CP068262.2, CP068261.2, CP068260.2,
+                  CP068259.2, CP068258.2, CP068257.2, CP068256.2]
+
 threads:
   trim: 8
   host: 16

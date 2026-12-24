@@ -161,6 +161,68 @@ check("missing clean counts -> clean_reads None", bare["clean_reads"], None)
 check("missing clean counts -> retained_pct_bases None", bare["retained_pct_bases"], None)
 check("host_reads still reported", bare["host_reads"], 10)
 
+print("\nmodule 5 - sex determination (sex_call.py), frozen operating point")
+from sex_call import call_sex, row as sex_row  # noqa: E402
+
+# GRCm39 mappable lengths, and three REAL samples from the 439-CRAM calibration. The ratios
+# checked below are the ones that table holds, so this test also proves the arithmetic here
+# reproduces the calibration rather than merely being self-consistent.
+_YBP, _XBP, _ABP = 91455967, 169476592, 2462482285
+
+
+def _counts(y, x, a, **kw):
+    d = {"sex_y_reads": y, "sex_x_reads": x, "sex_a_reads": a,
+         "sex_y_bp": _YBP, "sex_x_bp": _XBP, "sex_a_bp": _ABP,
+         "sex_contigs_missing_n": 0, "sex_min_mapq": 30}
+    d.update(kw)
+    return d
+
+
+_MALE = _counts(74509, 758648, 23207542)       # ERR16780269: y 0.08645, x 0.47498
+_FEMALE = _counts(5141, 1003014, 17297864)     # ERR16780257: y 0.00800, x 0.84252
+_MIXED = _counts(5244, 176675, 3870311)        # ERR16780714: y 0.03648, x 0.66327
+
+check("male y_ratio matches the calibration table",
+      round(call_sex(_MALE)["y_ratio"], 5), 0.08645)
+check("male x_ratio matches the calibration table",
+      round(call_sex(_MALE)["x_ratio"], 5), 0.47498)
+check("male is called male", call_sex(_MALE)["sex"], "male")
+check("female y_ratio matches the calibration table",
+      round(call_sex(_FEMALE)["y_ratio"], 5), 0.00800)
+check("female is called female", call_sex(_FEMALE)["sex"], "female")
+
+# The whole point of the two-statistic rule: x_ratio between the cuts is NOT forced into a
+# call. Every one of the 14 calibration disagreements sat in this band.
+check("intermediate x_ratio -> undetermined", call_sex(_MIXED)["sex"], "undetermined")
+check("...and says why", "intermediate band" in call_sex(_MIXED)["sex_reason"], True)
+
+# A contig named in the config but absent from the reference counts as zero chrY, which
+# would call EVERY sample female. It must be refused instead.
+_absent = _counts(0, 1003014, 17297864, sex_contigs_missing_n=1,
+                  sex_contigs_missing="NC_000087.8")
+check("missing contig is NOT called female", _absent and call_sex(_absent)["sex"],
+      "undetermined")
+check("missing contig names the contig",
+      "NC_000087.8" in call_sex(_absent)["sex_reason"], True)
+
+# Thresholds are properties of GRCm39, not of biology.
+check("uncalibrated reference withholds the call",
+      call_sex(_MALE, calibrated=False)["sex"], "undetermined")
+check("uncalibrated reference still reports the ratio",
+      round(call_sex(_MALE, calibrated=False)["y_ratio"], 5), 0.08645)
+
+# Depth floor, and the None-not-0 discipline from read_stats.
+check("below the autosome floor -> undetermined",
+      call_sex(_counts(74509, 758648, 1000))["sex"], "undetermined")
+check("absent counts -> ratio None, not 0",
+      call_sex({"sex_y_reads": None})["y_ratio"], None)
+check("absent counts -> undetermined", call_sex({})["sex"], "undetermined")
+check("zero autosomal reads does not raise",
+      call_sex(_counts(10, 10, 0))["sex"], "undetermined")
+check("sex row keeps every column",
+      sorted(sex_row(_MALE)), sorted(["sex_y_reads", "sex_x_reads", "sex_a_reads",
+                                      "y_ratio", "x_ratio", "sex", "sex_reason"]))
+
 print()
 if FAILURES:
     print(f"{len(FAILURES)} FAILURE(S)")

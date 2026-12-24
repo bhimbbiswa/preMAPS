@@ -251,8 +251,13 @@ and need different inputs:
 samples.tsv ──▶ trim ─────────▶ host_split ─────────▶ mito_screen ──▶ flags.tsv
                 trim_galore     bwa-mem2              minimap2 +       mito_screen.tsv
                                 ├─ clean FASTQ ────▶  classify_mito    qc_summary.tsv
+                                ├─ chrX/chrY counts ─────────────────▶ (module 5: sex)
                                 └─ host CRAM ──────▶  [module 4, v0.2]
 ```
+
+Module 5 counts the sex chromosomes **in the stream**, so it also runs on a human host, where
+invariant I9 means no host read is ever written to disk and there is no CRAM to count
+afterwards. See [`docs/SEX.md`](docs/SEX.md) — including why chrY alone is not enough.
 
 In `clean` mode, modules 1–2 are skipped and `qc_summary.tsv` is not produced, so a run
 is never credited with QC it did not perform.
@@ -283,6 +288,8 @@ preMAPS/
 ├── scripts/
 │   ├── classify_mito.py         # SAM → per-genus hits
 │   ├── build_panel.py           # rebuild the panel from RefSeq + taxonomy
+│   ├── sex_count.awk            # in-stream chrX/chrY/autosome counter (module 5)
+│   ├── sex_call.py              # counts → sex call
 │   └── fetch_refs.sh            # download references, verify checksums
 ├── resources/                   # reference data (not in git)
 │   ├── panel/                   # mitogenome panel + index
@@ -290,8 +297,11 @@ preMAPS/
 ├── docs/
 │   ├── INVARIANTS.md            # rules the code must keep
 │   ├── PANEL.md                 # panel composition
+│   ├── SEX.md                   # sex determination: calibration and limits
 │   └── MODULE4.md               # same-individual detection
-├── test/test_invariants.py
+├── test/
+│   ├── test_invariants.py
+│   └── test_sex_count.sh
 └── results/                     # output
 ```
 

@@ -2,6 +2,38 @@
 
 ## v0.1.0 (unreleased)
 
+**New module 5 — sex determination from host reads.** preMAPS already aligns every read to
+the host genome, so the sex chromosomes come for free; they were being discarded. Module 5
+counts MAPQ≥30 reads on chrY, chrX and the autosomes as the host alignments stream past and
+reports `sex_y_reads`, `sex_x_reads`, `sex_a_reads`, `y_ratio`, `x_ratio`, `sex` and
+`sex_reason` in `report/qc_summary.tsv`.
+
+It works on a **human** host without breaking invariant I9. For a human run there is no CRAM
+to count afterwards, so the counting happens in the stream: `scripts/sex_count.awk` is the
+stream's only consumer and emits nothing, so no host read reaches disk at any point. For a
+non-human host it passes the stream through to the CRAM writer unchanged, which
+`test/test_sex_count.sh` checks byte-for-byte. It is a separate consumer from the I3
+weak-alignment classification, which is untouched.
+
+Calibrated on **439 mouse host CRAMs** (239 M / 192 F) against GRCm39. chrY alone does not
+separate the sexes — the male and female `y_ratio` ranges overlap by 0.0515 and the best
+single cut agrees with the submitted sex for only 96.8% of samples. Every one of the 14
+disagreements has an intermediate `x_ratio` (0.59–0.78), the signature of mixed or pooled
+DNA, so `x_ratio` is used as a quality flag rather than a second discriminator: samples in
+the middle are left `undetermined`. The shipped operating point calls **84%** of samples at
+**98.4%** agreement. That is agreement with the submitted `sex` field, which is itself
+unverified, so it bounds the error rate rather than measuring it. Full numbers, including the
+coverage/agreement trade-off at four other operating points, in
+[`docs/SEX.md`](docs/SEX.md).
+
+Two things that would otherwise give a confident wrong answer are made loud. A contig named
+in the config but missing from the reference counts as zero chrY, which would call *every*
+sample female; the counter compares the configured names against the SAM header and the call
+is refused with the contig named. And because the thresholds are properties of GRCm39's Y
+assembly rather than of biology, each contig set carries `calibrated:` — the shipped
+T2T-CHM13v2 entry is the correct contig set with no calibration behind it, so it reports
+counts and calls nothing. Set `sex.enabled: false` to restore the previous behaviour exactly.
+
 **`report/qc_summary.tsv` now gives a full read accounting.** It previously held four
 columns - sample, platform, `host_reads`, `weak_kept` - so `host_reads` was reported with
 **no denominator**: the host fraction, the number anyone reviewing a host-removal pipeline

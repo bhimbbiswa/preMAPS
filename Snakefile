@@ -62,11 +62,53 @@ from host_policy import keep_host_reads                       # noqa: E402
 # scripts/read_stats.py fails the workflow immediately instead of after every sample has run.
 from read_stats import COLUMNS as QC_COLUMNS                  # noqa: E402
 from read_stats import summarise as qc_row                    # noqa: E402
+from read_stats import parse_host_split                       # noqa: E402
+from sex_call import COLUMNS as SEX_COLUMNS                    # noqa: E402
+from sex_call import row as sex_row                            # noqa: E402
 
 HOST_SPECIES = config.get("host", {}).get("species", "human")
 KEEP_HOST_READS = keep_host_reads(HOST_SPECIES)
 print(f"[preMAPS] I9: host.species={HOST_SPECIES!r} -> host reads "
       f"{'KEPT as CRAM' if KEEP_HOST_READS else 'COUNTED AND DISCARDED (no CRAM)'}")
+
+# MODULE 5, sex determination. The contig set is resolved HERE, at parse time, so a
+# reference label that does not exist stops the workflow before any sample runs rather than
+# after. A contig that is named here but absent from the reference itself cannot be caught
+# at parse time - the FASTA is not read - so scripts/sex_count.awk catches that from the SAM
+# header and the call is withheld. Both failure modes are loud, because the quiet version of
+# this bug is a zero chrY count, which calls every sample female.
+SEX_CFG = config.get("sex", {}) or {}
+SEX_ENABLED = bool(SEX_CFG.get("enabled", False))
+SEX_CONTIGS = {"y": [], "x": [], "autosomes": []}
+SEX_CALIBRATED = False
+if SEX_ENABLED:
+    _ref = SEX_CFG.get("reference")
+    _sets = SEX_CFG.get("contigs", {}) or {}
+    if _ref not in _sets:
+        raise WorkflowError(
+            f"sex.reference={_ref!r} has no entry under sex.contigs "
+            f"(available: {sorted(_sets)}). Add the chrY/chrX/autosome names for the "
+            f"reference in references.host_fasta, or set sex.enabled: false.")
+    _c = _sets[_ref]
+    for _k in ("y", "x", "autosomes"):
+        if not _c.get(_k):
+            raise WorkflowError(f"sex.contigs.{_ref}.{_k} is empty")
+        SEX_CONTIGS[_k] = [str(v) for v in _c[_k]]
+    SEX_CALIBRATED = bool(_c.get("calibrated", False))
+    print(f"[preMAPS] module 5: sex counting ON against {_ref} "
+          f"(MAPQ>={SEX_CFG.get('min_mapq', 30)}); thresholds "
+          f"{'CALIBRATED on this reference' if SEX_CALIBRATED else 'NOT calibrated here - counts only, no call'}")
+    # A coherence warning, not an error: the contig set has to match the reference the reads
+    # are mapped to, and host.species is the only other place the host is named. They can
+    # legitimately disagree - a combined mouse+human reference is one host_fasta with both
+    # contig sets in it - so this warns and runs rather than refusing.
+    if KEEP_HOST_READS and _ref == "chm13v2":
+        print("[preMAPS] WARNING: sex.reference is the human set but host.species is "
+              "non-human. Check that it matches references.host_fasta.")
+    elif not KEEP_HOST_READS and _ref != "chm13v2":
+        print(f"[preMAPS] WARNING: host.species={HOST_SPECIES!r} (human) but "
+              f"sex.reference={_ref!r} is not the human contig set. If the reads are mapped "
+              f"to a human reference these contigs will be absent and no sex will be called.")
 
 samples = pd.read_csv(config["samples"], sep="\t", dtype=str).set_index("sample", drop=False)
 samples = samples.fillna("")
@@ -193,10 +235,19 @@ rule host_split:
     bacterial read sharing a short stretch with the host would otherwise be lost.
     PhiX (NC_001422.1) is discarded outright: it is neither host nor microbiome.
 
-    I9: with a human host the host stream goes to /dev/null and no CRAM output is
-    declared at all, so there is no path by which human reads reach the disk. The
-    host_reads / weak_kept counts in {output.stats} are unaffected - they are computed
-    downstream of the split, so the QC numbers are identical either way.
+    I9: with a human host NO CRAM output is declared at all, so there is no path by which
+    human reads reach the disk. The host_reads / weak_kept counts in {output.stats} are
+    unaffected - they are computed downstream of the split, so the QC numbers are identical
+    either way.
+
+    MODULE 5, sex determination. The host stream also feeds scripts/sex_count.awk, which
+    counts MAPQ>=30 reads on chrY, chrX and the autosomes as they go past and appends the
+    counts to {output.stats}. It is a SEPARATE consumer from the I3 classification awk above,
+    which is untouched. Counting in stream is what makes the module work on a human host at
+    all: there is no CRAM to count afterwards, so the reads are counted on the way to being
+    discarded. With the counter enabled the host fifo is therefore always built; what the
+    host species decides is only the SINK the counter feeds - the CRAM writer for a non-human
+    host, /dev/null for a human one.
     """
     input:
         r1=rules.trim.output.r1,
@@ -218,6 +269,12 @@ rule host_split:
         keep_host=int(KEEP_HOST_READS),
         cram=lambda w: str(OUT / "host" / f"{w.sample}.cram") if KEEP_HOST_READS else "",
         tmp=lambda w: str(OUT / "tmp" / w.sample),
+        sex=int(SEX_ENABLED),
+        sex_awk=os.path.join(workflow.basedir, "scripts", "sex_count.awk"),
+        sex_y=",".join(SEX_CONTIGS["y"]),
+        sex_x=",".join(SEX_CONTIGS["x"]),
+        sex_a=",".join(SEX_CONTIGS["autosomes"]),
+        sex_mapq=SEX_CFG.get("min_mapq", 30),
     threads: config["threads"]["host"]
     conda:
         "envs/premaps.yml"
@@ -226,18 +283,37 @@ rule host_split:
     shell:
         r"""
         mkdir -p {params.tmp} $(dirname {output.stats}) $(dirname {output.clean1})
-        # I9. keep_host=0 (human, or any unrecognised host) builds NO fifo and NO CRAM
-        # writer: the host stream is discarded inside the pipeline, never written to
-        # disk and then removed. keep_host=1 is the original non-human behaviour.
-        if [ {params.keep_host} -eq 1 ]; then
-            fifo={params.tmp}/host.fifo; rm -f $fifo; mkfifo $fifo
-            awk -F'\t' 'BEGIN{{OFS="\t"}} /^@/ || (!and($2,4) && $3!="{params.phix}")' $fifo \
-              | samtools sort -@ 4 -m 2G -T {params.tmp}/hostsort -O cram \
-                  --reference {params.fa} -o {params.cram} - 2>> {log} &
+        # The sink for the host stream. keep_host=1 (non-human) writes the CRAM, exactly as
+        # before. keep_host=0 (human, or any unrecognised host) discards it: nothing
+        # host-derived is written to disk and then removed, because nothing is written.
+        # With keep_host=0 the CRAM branch renders with an EMPTY -o and is deliberately left
+        # that way: it is unreachable, and a malformed command that fails loudly is safer
+        # here than a well-formed one that would quietly write host reads somewhere.
+        host_sink() {{
+            if [ {params.keep_host} -eq 1 ]; then
+                awk -F'\t' 'BEGIN{{OFS="\t"}} /^@/ || (!and($2,4) && $3!="{params.phix}")' \
+                  | samtools sort -@ 4 -m 2G -T {params.tmp}/hostsort -O cram \
+                      --reference {params.fa} -o {params.cram} - 2>> {log}
+            else
+                cat > /dev/null
+            fi
+        }}
+        # I9 + module 5. With the sex counter on, the fifo exists for every host, because the
+        # counter reads it; PASSTHRU is keep_host, so for a human host the counter consumes
+        # the stream and emits nothing - no sink, no CRAM, no host read on disk. With the
+        # counter off this is the original behaviour: a fifo only when a CRAM is wanted.
+        fifo={params.tmp}/host.fifo; rm -f $fifo; mkfifo $fifo
+        if [ {params.sex} -eq 1 ]; then
+            awk -v Y={params.sex_y} -v X={params.sex_x} -v A={params.sex_a} \
+                -v MINQ={params.sex_mapq} -v OUT={params.tmp}/sex.tsv \
+                -v PASSTHRU={params.keep_host} -f {params.sex_awk} $fifo \
+              | host_sink &
+            hostpid=$!
+        elif [ {params.keep_host} -eq 1 ]; then
+            host_sink < $fifo &
             hostpid=$!
         else
-            fifo=/dev/null
-            hostpid=
+            rm -f $fifo; fifo=/dev/null; hostpid=
         fi
         bwa-mem2 mem -M -K 100000000 -t {threads} {params.idx} {input.r1} {input.r2} 2>> {log} \
           | samtools view -h -F 2304 - \
@@ -261,6 +337,9 @@ rule host_split:
                END {{ print "host_reads\t" host+0 "\nweak_kept\t" weak+0 > "/dev/stderr" }}' 2> {output.stats} \
           | samtools view -@ 4 -b -f 4 -o {params.tmp}/unmapped.bam -
         if [ -n "$hostpid" ]; then wait $hostpid; rm -f $fifo; fi
+        # Module 5 counts, appended to the same key/value stats file. Appended AFTER the
+        # pipeline above has closed {output.stats}, never concurrently with it.
+        if [ -s {params.tmp}/sex.tsv ]; then cat {params.tmp}/sex.tsv >> {output.stats}; fi
         samtools sort -@ {threads} -n {params.tmp}/unmapped.bam -o {params.tmp}/unmapped_n.bam 2>> {log}
         samtools fastq -@ 4 -1 {params.tmp}/c1.fq -2 {params.tmp}/c2.fq -s /dev/null -0 /dev/null \
             -n {params.tmp}/unmapped_n.bam >> {log} 2>&1
@@ -513,8 +592,15 @@ rule qc_summary:
         for s in SAMPLES:
             trim_text = (OUT / "trim" / f"{s}_trimming_report.txt").read_text()
             host_text = (OUT / "host" / f"{s}.host_split.tsv").read_text()
-            rows.append(qc_row(s, samples.loc[s, "platform"], trim_text, host_text))
-        pd.DataFrame(rows, columns=QC_COLUMNS).to_csv(
+            r = qc_row(s, samples.loc[s, "platform"], trim_text, host_text)
+            # Module 5 reads the same host_split.tsv - the counts were appended to it by
+            # rule host_split - so no extra file and no extra pass over anything.
+            if SEX_ENABLED:
+                r.update(sex_row(parse_host_split(host_text),
+                                 thresholds=SEX_CFG, calibrated=SEX_CALIBRATED))
+            rows.append(r)
+        cols = QC_COLUMNS + (SEX_COLUMNS if SEX_ENABLED else [])
+        pd.DataFrame(rows, columns=cols).to_csv(
             output[0], sep="\t", index=False, na_rep="")
 
 

@@ -54,5 +54,32 @@ properties:
       min_hits_to_flag: {type: integer, minimum: 1}
       watch_genera: {type: array, items: {type: string}, minItems: 1}
     required: [host_genus, min_hits_to_flag, watch_genera]
+  sex:
+    # MODULE 5. Not in `required`: a config written before module 5 existed must still
+    # validate, and an absent block simply turns the module off. The thresholds ARE bounded
+    # here, because a ratio outside 0-1 for the x gates or above 1 for the y cut is a typo
+    # rather than a choice, and an out-of-range threshold silently calls every sample the
+    # same thing. `reference` is checked against `contigs` at parse time, not here, so the
+    # error can name the labels that do exist.
+    type: object
+    properties:
+      enabled: {type: boolean}
+      reference: {type: string}
+      min_mapq: {type: integer, minimum: 0, maximum: 60}
+      y_ratio_cut: {type: number, exclusiveMinimum: 0, maximum: 1}
+      x_ratio_male_max: {type: number, exclusiveMinimum: 0, maximum: 1}
+      x_ratio_female_min: {type: number, exclusiveMinimum: 0, maximum: 1}
+      min_autosome_reads: {type: integer, minimum: 0}
+      contigs:
+        type: object
+        minProperties: 1
+        additionalProperties:
+          type: object
+          properties:
+            calibrated: {type: boolean}
+            y: {type: array, items: {type: string}, minItems: 1}
+            x: {type: array, items: {type: string}, minItems: 1}
+            autosomes: {type: array, items: {type: string}, minItems: 1}
+          required: [y, x, autosomes]
   threads: {type: object}
 required: [samples, outdir, references, panel, host, mito, host_check, identity_by_platform, flags]
